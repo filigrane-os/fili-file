@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.19.1
+
+- The FileChooser portal service runs as `fili-file-portal` in ps, top and pkill, so it is never mistaken for a window of Casier.
+
 ## 1.19.0
 
 - The Window button of the header is the kit's (`fili-ui` v0.7.1): a click maximizes the column (niri's Mod+F) or gives it back its
