@@ -3043,6 +3043,11 @@ ApplicationWindow {
         onLoaded: {
             item.navigate.connect((key, modifiers) => files.navigate(key, modifiers));
             item.closed.connect(() => files.focusList());
+            item.previewable = Qt.binding(() => item.path !== "" && JSON.parse(folder.openWithList(item.path)).some(a => a.id === "fili-preview.desktop"));
+            item.openInPreview.connect(p => {
+                folder.openWith("fili-preview.desktop", p);
+                item.close();
+            });
         }
     }
     readonly property bool quickLookOpen: quickLookLoader.item !== null && quickLookLoader.item.visible

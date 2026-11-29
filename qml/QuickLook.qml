@@ -30,6 +30,9 @@ Rectangle {
     property string docText: ""
     property var facts: ({ size: 0, mime: "" })
     signal closed()
+    // Épreuve (fili-preview) reads the file shown (Main sets it from the applications of its type): the header offers it
+    property bool previewable: false
+    signal openInPreview(string path)
 
     // "image", "video", "audio", else "doc"
     function kindOf(p) {
@@ -132,7 +135,7 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: 44
         Text {
-            anchors { left: parent.left; leftMargin: FiliTheme.margin; right: counter.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+            anchors { left: parent.left; leftMargin: FiliTheme.margin; right: openButton.visible ? openButton.left : counter.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
             text: ql.path.split("/").pop()
             elide: Text.ElideMiddle
             textFormat: Text.PlainText
@@ -140,6 +143,14 @@ Rectangle {
             font.pixelSize: FiliTheme.size
             font.weight: FiliTheme.weightAccent
             color: FiliTheme.text
+        }
+        // Like "Open with Preview" in the Quick Look of the Mac: the full viewer, where the file can be marked up and signed
+        FiliButton {
+            id: openButton
+            visible: ql.previewable
+            anchors { right: counter.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+            label: Fili.tr("Open in Épreuve")
+            onClicked: ql.openInPreview(ql.path)
         }
         Text {
             id: counter
