@@ -1,7 +1,17 @@
 # Changelog
 
-## 1.19.1
+## 1.20.0
 
+The "night ink" look of `fili-ui` v0.9.1, as in Facteur.
+
+- Header: the back / forward arrows are the kit's two frameless buttons; the search field is the kit's (a magnifier, no frame
+  until it has the focus, tinted while a search filters the folder, a × that clears it); the view switch shows only the current
+  mode with a ▾ when the window is narrow.
+- Sidebar: section headings in tracked small capitals aligned on the glyphs, the fold arrow on the right (shown while folded or
+  under the pointer); glyphs in the secondary text colour; the place shown on the neutral selection wash, not the accent.
+- File list and grid: a selected item is on the neutral selection wash with its text in the usual colour (no accent); hover and
+  the lines between header, sidebar, list and footer are lighter.
+- Quick Look: Open in Épreuve in its header, for the files Épreuve reads.
 - The FileChooser portal service runs as `fili-file-portal` in ps, top and pkill, so it is never mistaken for a window of Casier.
 
 ## 1.19.0

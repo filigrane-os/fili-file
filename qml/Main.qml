@@ -454,7 +454,7 @@ ApplicationWindow {
     readonly property bool headerShown: showHeader || searchOpen || searchInput.text !== ""
     function openSearch() {
         searchOpen = true;
-        searchInput.forceActiveFocus();
+        searchInput.focusField();
     }
     property bool windowButtons: Fili.windowButtons()
     function toggleWindowButtons() {
@@ -789,7 +789,7 @@ ApplicationWindow {
     // No menu bar in the window: the menu lives in the fili-bar (fallback appmenu/fili-file.json, commands above)
 
     // No file shortcuts while typing (rename, path) or under the confirmation
-    readonly property bool typing: menu.visible || nameInput.activeFocus || files.editing || pathBar.editing || searchInput.activeFocus || confirm.visible || infoCard.visible || matchBox.visible || bulkBox.visible || conflictBox.visible || compressBox.visible || openWithBox.visible || passwordBox.visible || shareBox.visible || connectBox.visible || aboutCard.visible
+    readonly property bool typing: menu.visible || nameInput.activeFocus || files.editing || pathBar.editing || searchInput.hasFocus || confirm.visible || infoCard.visible || matchBox.visible || bulkBox.visible || conflictBox.visible || compressBox.visible || openWithBox.visible || passwordBox.visible || shareBox.visible || connectBox.visible || aboutCard.visible
     function trashSelection() {
         const row = folder.trash(files.targetsText(), files.currentIndex);
         files.reloaded();
@@ -1015,32 +1015,17 @@ ApplicationWindow {
         height: win.headerShown ? FiliTheme.toolbarHeight : 0
         visible: win.headerShown
         color: FiliTheme.background
-        // Back/forward buttons gathered in a capsule
-        Rectangle {
-            x: FiliTheme.margin
-            anchors.verticalCenter: nav.verticalCenter
-            width: nav.width + 2 * FiliTheme.space1 + 2
-            height: 30
-            radius: 8
-            color: FiliTheme.surface
-            border.width: FiliTheme.borderWidth
-            border.color: FiliTheme.border
-        }
-        Row {
+        // Back / forward: two frameless arrow buttons (kit, night ink look)
+        FiliNavCapsule {
             id: nav
-            x: FiliTheme.margin + FiliTheme.space1 + 1
+            x: FiliTheme.margin - FiliTheme.space1
             anchors.verticalCenter: parent.verticalCenter
-            spacing: FiliTheme.space1
-            FiliIconButton {
-                glyph: ""
-                enabledState: folder.canBack
-                onClicked: win.show(folder.back())
-            }
-            FiliIconButton {
-                glyph: ""
-                enabledState: folder.canForward
-                onClicked: win.show(folder.forward())
-            }
+            backTip: Fili.tr("Back")
+            forwardTip: Fili.tr("Forward")
+            canBack: folder.canBack
+            canForward: folder.canForward
+            onBack: win.show(folder.back())
+            onForward: win.show(folder.forward())
         }
         // Fuzzy search (Ctrl+F) in the folder shown and all its subfolders, best results first, Esc clears
         // Window buttons at the far right: close, and the panel of window actions (niri only)
@@ -1080,41 +1065,27 @@ ApplicationWindow {
             visible: Fili.hasTool("fili-ai-daemon")
             anchors { right: windowButton.visible ? windowButton.left : closeButton.visible ? closeButton.left : parent.right; rightMargin: windowButton.visible || closeButton.visible ? FiliTheme.space1 : (toolbar.height - height) / 2; verticalCenter: parent.verticalCenter }
         }
-        Rectangle {
-            id: search
+        // The search field of the kit: magnifier, no frame until focused, tinted while a filter applies, × and Esc clear it
+        FiliTextField {
+            id: searchInput
             anchors { right: liaButton.visible ? liaButton.left : windowButton.visible ? windowButton.left : closeButton.visible ? closeButton.left : parent.right; rightMargin: liaButton.visible || windowButton.visible || closeButton.visible ? FiliTheme.space3 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
-            width: 180
-            height: 26
-            radius: FiliTheme.radiusControl
-            color: FiliTheme.surface
-            border.width: FiliTheme.borderWidth
-            border.color: searchInput.activeFocus ? FiliTheme.accentColor : FiliTheme.border
-            Text {
-                anchors { left: parent.left; leftMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-                visible: searchInput.text === ""
-                text: Fili.tr("Search")
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                color: FiliTheme.muted
-            }
-            TextInput {
-                id: searchInput
-                anchors { fill: parent; leftMargin: FiliTheme.space2; rightMargin: FiliTheme.space2 }
-                verticalAlignment: TextInput.AlignVCenter
-                clip: true
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                color: FiliTheme.text
-                selectionColor: FiliTheme.surfaceActive
-                selectedTextColor: FiliTheme.text
-                onTextChanged: if (text !== folder.filter) folder.setFilter(text)
-                onActiveFocusChanged: if (!activeFocus && text === "") win.searchOpen = false
-                Keys.onEscapePressed: {
-                    text = "";
-                    files.focusList();
-                }
-                Keys.onReturnPressed: files.focusList()
-                Keys.onDownPressed: files.focusList()
+            width: Math.max(160, Math.min(240, toolbar.width * 0.2))
+            search: true
+            active: folder.filter !== ""
+            placeholder: Fili.tr("Search")
+            onTextChanged: if (text !== folder.filter) folder.setFilter(text)
+            // Enter and Esc hand the keys back to the list; ↓ (the field gives up its focus) too
+            onAccepted: files.focusList()
+            onCleared: files.focusList()
+            onHasFocusChanged: {
+                if (hasFocus)
+                    return;
+                if (text === "")
+                    win.searchOpen = false;
+                Qt.callLater(() => {
+                    if (!win.activeFocusItem || win.activeFocusItem === win.contentItem)
+                        files.focusList();
+                });
             }
             Connections {
                 target: folder
@@ -1127,13 +1098,15 @@ ApplicationWindow {
         PreviewButton {
             id: previewButton
             visible: !win.picking
-            anchors { right: search.left; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
+            anchors { right: searchInput.left; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
             on: win.previewOn
             onClicked: win.togglePreview()
         }
         FiliViewSwitch {
             id: viewSwitch
-            anchors { right: win.picking ? search.left : previewButton.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+            anchors { right: win.picking ? searchInput.left : previewButton.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+            // A narrow header shows the current mode only, with a ▾ for the other
+            compact: toolbar.width < 720
             mode: files.viewMode
             onChose: m => files.setViewMode(m)
         }
@@ -1168,7 +1141,7 @@ ApplicationWindow {
         width: parent.width
         height: win.headerShown ? 1 : 0
         visible: win.headerShown
-        color: FiliTheme.border
+        color: FiliTheme.divider
     }
 
     Sidebar {
@@ -1186,7 +1159,7 @@ ApplicationWindow {
         id: sideLine
         anchors { top: toolbarLine.bottom; bottom: debug.top; left: sidebar.right }
         width: 1
-        color: FiliTheme.border
+        color: FiliTheme.divider
     }
 
     // Tabs (from two): the fili-ui tab row, the same in every application: move (drag, Ctrl+Shift+Left / Right), close (× on hover,
@@ -1270,7 +1243,7 @@ ApplicationWindow {
         id: previewLine
         anchors { top: toolbarLine.bottom; bottom: debug.top; right: preview.left }
         width: preview.visible ? 1 : 0
-        color: FiliTheme.border
+        color: FiliTheme.divider
     }
     Preview {
         id: preview
@@ -1331,7 +1304,7 @@ ApplicationWindow {
         Rectangle {
             width: parent.width
             height: 1
-            color: FiliTheme.border
+            color: FiliTheme.divider
         }
         Rectangle {
             visible: win.pickKind === "save"
@@ -1405,7 +1378,7 @@ ApplicationWindow {
         Rectangle {
             width: parent.width
             height: FiliTheme.borderWidth
-            color: FiliTheme.border
+            color: FiliTheme.divider
         }
         // Breadcrumb on the left (click: go there, right click: menu), selection info on the right; an error,
         // a message or an operation in progress take the whole bar
