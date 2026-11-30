@@ -1,6 +1,6 @@
 // View of the folder, as a list (Name, Size, Modified... columns; a click on a header sorts, a second one reverses the order) or as a
 // grid of 64 px icons (name under the icon, two lines at most); same delegate, same selection and shortcuts.
-// A selected row: surfaceHover background and name in accentColor (text when the window is not active); hover: surfaceHover background.
+// A selected row: the neutral selection wash of the kit (fili-ui 0.9), text in its usual colour; hover: hoverFill.
 // Multiple selection: dragging on the background draws an area, Ctrl+click adds or removes, Shift+click or Shift+arrows extend, Ctrl+A everything. Keyboard: arrows,
 // Home/End, Page Up/Down, Enter or Ctrl+Down opens, Backspace or Alt+Up goes to the parent, Space quick look,
 // letters = go to the name that starts with them. F2 renames in place (Enter validates, Esc cancels). Dragging the
@@ -321,7 +321,7 @@ Rectangle {
                     anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                     width: 1
                     height: 14
-                    color: FiliTheme.border
+                    color: FiliTheme.divider
                 }
                 MouseArea {
                     anchors.fill: parent
@@ -365,7 +365,7 @@ Rectangle {
         anchors.top: header.bottom
         width: parent.width
         height: 1
-        color: FiliTheme.border
+        color: FiliTheme.divider
     }
 
     // Keyboard input: letters typed less than a second apart
@@ -561,10 +561,10 @@ Rectangle {
             topRightRadius: selAbove ? 0 : radius
             bottomLeftRadius: selBelow ? 0 : radius
             bottomRightRadius: selBelow ? 0 : radius
-            color: sel || drop.containsDrag ? FiliTheme.surfaceHover : area.containsMouse ? FiliTheme.surface : stripe ? FiliTheme.alpha(FiliTheme.surface, 0.55) : "transparent"
+            color: sel ? (area.containsMouse ? FiliTheme.selectionHover : FiliTheme.selection) : drop.containsDrag ? FiliTheme.selection : area.containsMouse ? FiliTheme.hoverFill : stripe ? FiliTheme.alpha(FiliTheme.surface, 0.55) : "transparent"
             border.width: drop.containsDrag ? 1 : current && view.active.activeFocus && Fili.keyNav ? 1 : 0
             border.color: FiliTheme.accentColor
-            readonly property color ink: sel && view.windowActive ? FiliTheme.accentColor : row.hidden ? FiliTheme.textSecondary : FiliTheme.text
+            readonly property color ink: row.hidden && !sel ? FiliTheme.textSecondary : FiliTheme.text
 
             function beginRename() {
                 input.text = row.path.split("/").pop();
@@ -712,7 +712,7 @@ Rectangle {
                         font.family: FiliTheme.font
                         font.pixelSize: FiliTheme.sizeList
                         font.features: { "tnum": 1 }
-                        color: row.sel && view.windowActive ? FiliTheme.accentColor : FiliTheme.textSecondary
+                        color: row.sel ? FiliTheme.text : FiliTheme.textSecondary
                     }
                 }
             }

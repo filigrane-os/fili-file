@@ -1,6 +1,7 @@
-// Finder-style sidebar: places (home folder, XDG folders, GTK bookmarks, trash) and devices,
-// in sections with headings (11 px DemiBold muted, no capitals), monochrome glyphs tinted accentColor. The place
-// shown is selected (surfaceHover background, accentColor text). To be validated: rows of 28, headings 11 DemiBold.
+// Finder-style sidebar: places (home folder, XDG folders, GTK bookmarks, trash) and devices, in foldable sections.
+// Same look as the kit's FiliSidebarSection / FiliSidebarRow (fili-ui 0.9, "night ink"): headings in tracked small
+// capitals, monochrome glyphs in textSecondary (text on the selected row), the place shown on the neutral selection wash.
+// The rows stay local: they carry the drag to reorder favorites, drops of files and the eject button.
 import QtQuick
 import Fili.Files
 import Fili.UI
@@ -78,7 +79,12 @@ Rectangle {
     }
     function reload() {
         places.clear();
-        JSON.parse(Fili.places(FiliTheme.accentColor.toString(), FiliTheme.accentBright.toString())).forEach(p => places.append(p));
+        JSON.parse(Fili.places(side.hex(FiliTheme.textSecondary), side.hex(FiliTheme.text))).forEach(p => places.append(p));
+    }
+    // '#rrggbb' of a theme colour (the glyph files are drawn opaque)
+    function hex(c) {
+        const h = v => ("0" + Math.round(v * 255).toString(16)).slice(-2);
+        return "#" + h(c.r) + h(c.g) + h(c.b);
     }
     Component.onCompleted: reload()
     Connections {
@@ -87,11 +93,11 @@ Rectangle {
             side.reload();
         }
     }
-    // The glyphs are drawn in the accent colors: a new accent needs new files
+    // The glyphs are drawn in the text colours: a new theme (or mode) needs new files
     Connections {
         target: FiliTheme
-        function onAccentColorChanged() { side.reload(); }
-        function onAccentBrightChanged() { side.reload(); }
+        function onTextSecondaryChanged() { side.reload(); }
+        function onTextChanged() { side.reload(); }
     }
 
     ListView {
@@ -131,25 +137,29 @@ Rectangle {
             width: ListView.view.width - 2 * list.inset
             height: FiliTheme.sideRowHeight + FiliTheme.space4
             Rectangle {
+                id: headBg
                 anchors { fill: parent; topMargin: FiliTheme.space4 }
                 radius: FiliTheme.radiusControl
-                color: headArea.containsMouse ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.5) : "transparent"
+                color: headArea.containsMouse ? FiliTheme.hoverFill : "transparent"
             }
+            // Title in tracked small capitals, aligned on the glyphs of the rows (kit: FiliSidebarSection)
             Text {
-                id: arrow
-                x: FiliTheme.margin / 2 - list.inset
-                anchors { bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
-                text: head.open ? "▾" : "▸"
-                font.pixelSize: FiliTheme.sizeSmall
-                color: FiliTheme.muted
-            }
-            Text {
-                anchors { left: arrow.right; leftMargin: FiliTheme.space2; right: parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
-                text: head.section
+                anchors { left: parent.left; leftMargin: FiliTheme.margin - 2 - list.inset; right: arrow.visible ? arrow.left : parent.right; rightMargin: FiliTheme.space2; verticalCenter: headBg.verticalCenter }
+                text: head.section.toUpperCase()
                 elide: Text.ElideRight
                 font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.sizeSmall
+                font.pixelSize: FiliTheme.sizeLabel
                 font.weight: FiliTheme.weightAccent
+                font.letterSpacing: 1.4
+                color: FiliTheme.muted
+            }
+            // Fold arrow on the right: always while folded, under the pointer otherwise
+            Text {
+                id: arrow
+                visible: headArea.containsMouse || !head.open
+                anchors { right: parent.right; rightMargin: FiliTheme.space1; verticalCenter: headBg.verticalCenter }
+                text: head.open ? "▾" : "▸"
+                font.pixelSize: FiliTheme.sizeSmall
                 color: FiliTheme.muted
             }
             MouseArea {
@@ -185,7 +195,7 @@ Rectangle {
             Rectangle {
                 anchors { fill: parent; topMargin: 1; bottomMargin: 1 }
                 radius: FiliTheme.radiusControl
-                color: row.sel || area.containsMouse || drop.containsDrag || (side.dragFrom >= 0 && side.dragTo === row.index && side.dragTo !== side.dragFrom) ? FiliTheme.surfaceHover : "transparent"
+                color: row.sel ? (area.containsMouse ? FiliTheme.selectionHover : FiliTheme.selection) : area.containsMouse || drop.containsDrag || (side.dragFrom >= 0 && side.dragTo === row.index && side.dragTo !== side.dragFrom) ? FiliTheme.hoverFill : "transparent"
                 border.width: drop.containsDrag || (list.activeFocus && Fili.keyNav && row.ListView.isCurrentItem) ? 1 : 0
                 border.color: FiliTheme.accentColor
             }
@@ -210,7 +220,7 @@ Rectangle {
                 radius: 3.5
                 color: FiliTheme.accentBright
                 border.width: FiliTheme.borderWidth
-                border.color: row.sel ? FiliTheme.surfaceHover : FiliTheme.backgroundDeep
+                border.color: row.sel ? Qt.tint(FiliTheme.backgroundDeep, FiliTheme.selection) : FiliTheme.backgroundDeep
             }
             Text {
                 anchors { left: img.right; leftMargin: FiliTheme.space2 + 2; right: eject.visible ? eject.left : parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
@@ -219,7 +229,7 @@ Rectangle {
                 elide: Text.ElideRight
                 font.family: FiliTheme.font
                 font.pixelSize: FiliTheme.size
-                color: row.sel ? FiliTheme.accentColor : FiliTheme.text
+                color: FiliTheme.text
             }
             // Eject a mounted volume; forget a remembered server (not connected)
             Text {
@@ -229,7 +239,7 @@ Rectangle {
                 anchors { right: parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
                 text: row.path === "" ? "✕" : "⏏"
                 font.pixelSize: FiliTheme.size
-                color: ejectArea.containsMouse ? FiliTheme.text : FiliTheme.muted
+                color: ejectArea.containsMouse ? FiliTheme.text : FiliTheme.textSecondary
                 MouseArea {
                     id: ejectArea
                     anchors { fill: parent; margins: -6 }
@@ -377,9 +387,9 @@ Rectangle {
         height: FiliTheme.sideRowHeight
         y: Math.max(0, Math.min(side.height - height, side.dragY - height / 2))
         radius: FiliTheme.radiusControl
-        color: FiliTheme.surfaceActive
+        color: Qt.tint(FiliTheme.backgroundDeep, FiliTheme.selectionPressed)
         border.width: FiliTheme.borderWidth
-        border.color: FiliTheme.accentColor
+        border.color: FiliTheme.border
         opacity: 0.95
         Image {
             x: FiliTheme.margin - list.inset
@@ -395,7 +405,7 @@ Rectangle {
             elide: Text.ElideRight
             font.family: FiliTheme.font
             font.pixelSize: FiliTheme.size
-            color: FiliTheme.accentColor
+            color: FiliTheme.text
         }
     }
 }

@@ -3,6 +3,7 @@
 // Links the Fili.UI QML module (shared controls) and its initializer into the binary
 use fili_ui as _;
 
+mod process_name;
 mod about;
 mod appearance;
 mod archive;
@@ -70,6 +71,8 @@ fn main() {
     }
     // FileChooser portal service: no interface, started by D-Bus (see portal.rs)
     if std::env::args().any(|a| a == "--portal") {
+        // A service for other applications, not a window of Casier: its own name in ps, top and pkill
+        process_name::set("fili-file-portal");
         if let Err(e) = portal::serve() {
             eprintln!("fili-file --portal: {e}");
             std::process::exit(1);
