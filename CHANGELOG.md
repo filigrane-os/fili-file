@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.1
+
+- Sidebar: the glyphs take the accent colour again (the bright accent on the place shown), as before 1.20.0; the headings and
+  the neutral selection wash stay.
+- File list and grid: the file icons take the accent colour of the mode, like the folders: the theme's blank document keeps its
+  shading in the accent, the file type glyphs were grey.
+
 ## 1.21.0
 
 - Disk Usage, in Locations of the sidebar (the home folder) and in View > Disk Usage… (Ctrl+Shift+U, the folder shown): what
@@ -10,10 +17,6 @@
   it, the path at the top or Backspace to come back, Esc or another place to leave; right click (or Ctrl+click) marks items,
   Move to Trash sends them through Casier's trash (Undo brings them back); Show in Casier goes to the item.
   `fili-file ctl goto usage:`, `action disk-usage`, `state` gives `disk_usage`.
-- Sidebar: the glyphs take the accent colour again (the bright accent on the place shown), as before 1.20.0; the headings and
-  the neutral selection wash stay.
-- File list and grid: the file icons take the accent colour of the mode, like the folders: the theme's blank document keeps its
-  shading in the accent, the file type glyphs were grey.
 
 ## 1.20.0
 
