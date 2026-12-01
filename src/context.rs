@@ -220,7 +220,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
     match verb {
         "goto" | "reveal" => match rest {
             // "network:" and "nearby:" are places of the sidebar, not paths
-            [place] if verb == "goto" && (place == "network:" || place == "nearby:") => req(place.clone(), false, true),
+            [place] if verb == "goto" && (place == "network:" || place == "nearby:" || place == "usage:") => req(place.clone(), false, true),
             [path] if !path.is_empty() => req(absolute(path), false, true),
             _ => Err(USAGE.into()),
         },
@@ -384,6 +384,7 @@ mod tests {
         let t = |verb: &str, arg: &str, stdin: bool, launch: bool| Ok((verb.to_string(), arg.to_string(), stdin, launch));
         assert_eq!(ok(&["goto", "/tmp"]), t("goto", "/tmp", false, true));
         assert_eq!(ok(&["goto", "network:"]), t("goto", "network:", false, true));
+        assert_eq!(ok(&["goto", "usage:"]), t("goto", "usage:", false, true));
         assert_eq!(ok(&["reveal", "/tmp/a"]), t("reveal", "/tmp/a", false, true));
         assert_eq!(ok(&["action", "copy"]), t("action", "copy", false, false));
         assert_eq!(ok(&["action", "rename", "a b.txt"]), t("action", "rename\ta b.txt", false, false));

@@ -185,6 +185,16 @@ ApplicationWindow {
     readonly property bool networkView: folder.results === Fili.tr("Network")
     property bool nearby: false
     property string nearbyFrom: ""
+    // Disk Usage (UsageView.qml) replaces the file list, like Nearby: the place "usage:" measures the home folder, View >
+    // Disk Usage… (Ctrl+Shift+U) the folder shown; any change of folder closes it
+    property bool usage: false
+    property string usageFrom: ""
+    function showDiskUsage(path) {
+        nearby = false;
+        usageFrom = folder.shown;
+        usage = true;
+        diskUsage.open(path);
+    }
     function open(path) {
         // A folder of a share that is not mounted any more (favorite, recent): reconnect it first (reconnected opens it)
         if (Fili.reconnect(path))
@@ -200,12 +210,20 @@ ApplicationWindow {
         if (path === "nearby:") {
             if (picking)
                 return;
+            usage = false;
             nearbyFrom = folder.shown;
             nearby = true;
             nearbyView.forceActiveFocus();
             return;
         }
+        if (path === "usage:") {
+            if (picking)
+                return;
+            showDiskUsage(Fili.home());
+            return;
+        }
         nearby = false;
+        usage = false;
         if (path === "network:") {
             folder.showNetwork(Fili.tr("Network"));
             files.select(0);
@@ -272,7 +290,7 @@ ApplicationWindow {
     // A row that is only "current" (after a click on the empty space) is not a target.
     readonly property int selCount: Object.keys(files.selected).length
     // Commands of the menu bar (exposed to the global menu of the fili-bar through AT-SPI); each shortcut lives here, once
-    readonly property bool canAct: !win.typing && !win.picking && !win.nearby
+    readonly property bool canAct: !win.typing && !win.picking && !win.nearby && !win.usage
     Action { id: aNewFolder; text: Fili.tr("New Folder"); shortcut: "Ctrl+Shift+N"; enabled: win.canAct && !folder.inTrash; onTriggered: win.newFolder() }
     Action { id: aOpen; text: Fili.tr("Open"); enabled: win.canAct && win.selCount === 1; onTriggered: win.show(folder.activate(files.currentIndex)) }
     // Space: quick look (quicklook script; started again on the same file, it closes). Disabled while typing the
@@ -319,7 +337,7 @@ ApplicationWindow {
     Action { id: aHidden; text: Fili.tr("Show Hidden Files"); shortcut: "Ctrl+H"; checkable: true; checked: folder.showHidden; onTriggered: win.show(folder.toggleHidden(files.currentIndex)) }
     Action { id: aRefresh; text: Fili.tr("Reload"); shortcut: "F5"; onTriggered: win.show(folder.refresh(files.currentIndex)) }
     Action { id: aRefreshAlt; shortcut: "Ctrl+R"; onTriggered: win.show(folder.refresh(files.currentIndex)) }
-    Action { id: aDiskUsage; text: Fili.tr("Disk Usage…"); shortcut: "Ctrl+Shift+U"; enabled: win.canAct; onTriggered: win.showDiskUsage() }
+    Action { id: aDiskUsage; text: Fili.tr("Disk Usage…"); shortcut: "Ctrl+Shift+U"; enabled: win.canAct || win.usage; onTriggered: win.showDiskUsage(win.usage ? diskUsage.root : folder.shown) }
     Action { id: aBack; text: Fili.tr("Back"); shortcut: "Alt+Left"; enabled: folder.canBack; onTriggered: win.show(folder.back()) }
     Action { id: aForward; text: Fili.tr("Forward"); shortcut: "Alt+Right"; enabled: folder.canForward; onTriggered: win.show(folder.forward()) }
     Action { id: aUp; text: Fili.tr("Enclosing Folder"); shortcut: "Alt+Up"; onTriggered: win.show(folder.up()) }
@@ -661,13 +679,6 @@ ApplicationWindow {
         case "openwith":
             accept ? openWithBox.apply() : (openWithBox.visible = false);
             return { ok: true };
-        case "disk-usage":
-            // accept = Move to Trash the marked items (no confirmation: Undo brings them back), cancel = Done
-            if (accept)
-                diskUsageLoader.item.trashMarked();
-            else
-                diskUsageLoader.item.close();
-            return { ok: true };
         case "info":
         case "about":
         case "password":
@@ -684,7 +695,7 @@ ApplicationWindow {
     }
     // Open dialog, otherwise ""
     function dialogName() {
-        const open = { menu: menu.visible, confirm: confirm.visible, info: infoCard.visible, match: matchBox.visible, bulk: bulkBox.visible, conflict: conflictBox.visible, compress: compressBox.visible, openwith: openWithBox.visible, password: passwordBox.visible, share: shareBox.visible, connect: connectBox.visible, about: aboutCard.visible, "disk-usage": diskUsageOpen };
+        const open = { menu: menu.visible, confirm: confirm.visible, info: infoCard.visible, match: matchBox.visible, bulk: bulkBox.visible, conflict: conflictBox.visible, compress: compressBox.visible, openwith: openWithBox.visible, password: passwordBox.visible, share: shareBox.visible, connect: connectBox.visible, about: aboutCard.visible };
         for (const k in open)
             if (open[k])
                 return k;
@@ -716,7 +727,7 @@ ApplicationWindow {
                 notice: win.notice,
                 busy: win.working,
                 can_act: win.canAct,
-                disk_usage: diskUsageOpen ? { root: diskUsageLoader.item.root, level: diskUsageLoader.item.rel, scanning: diskUsageLoader.item.scanning, files: diskUsageLoader.item.files, tiles: diskUsageLoader.item.items.length, marked: diskUsageLoader.item.markedList } : null
+                disk_usage: win.usage ? { root: diskUsage.root, level: diskUsage.rel, scanning: diskUsage.scanning, files: diskUsage.files, tiles: diskUsage.items.length, marked: diskUsage.markedList } : null
             }
         };
     }
@@ -798,7 +809,7 @@ ApplicationWindow {
     // No menu bar in the window: the menu lives in the fili-bar (fallback appmenu/fili-file.json, commands above)
 
     // No file shortcuts while typing (rename, path) or under the confirmation
-    readonly property bool typing: menu.visible || nameInput.activeFocus || files.editing || pathBar.editing || searchInput.hasFocus || confirm.visible || infoCard.visible || matchBox.visible || bulkBox.visible || conflictBox.visible || compressBox.visible || openWithBox.visible || passwordBox.visible || shareBox.visible || connectBox.visible || aboutCard.visible || diskUsageOpen
+    readonly property bool typing: menu.visible || nameInput.activeFocus || files.editing || pathBar.editing || searchInput.hasFocus || confirm.visible || infoCard.visible || matchBox.visible || bulkBox.visible || conflictBox.visible || compressBox.visible || openWithBox.visible || passwordBox.visible || shareBox.visible || connectBox.visible || aboutCard.visible
     function trashSelection() {
         const row = folder.trash(files.targetsText(), files.currentIndex);
         files.reloaded();
@@ -1009,6 +1020,7 @@ ApplicationWindow {
     Shortcut { sequence: "Escape"; enabled: !win.typing && folder.busy; onActivated: folder.cancel() }
     Shortcut { sequence: "Escape"; enabled: win.picking && !win.typing && !folder.busy; onActivated: Fili.pickCancel() }
     Shortcut { sequence: "Escape"; enabled: win.nearby && !win.picking && !win.typing; onActivated: win.nearby = false }
+    Shortcut { sequence: "Escape"; enabled: win.usage && !win.picking && !win.typing; onActivated: diskUsage.close() }
     Shortcut { sequence: "Ctrl+A"; enabled: win.picking && !win.typing && Fili.pickMultiple(); onActivated: files.selectAll() }
 
     // Back/forward buttons of the mouse, everywhere in the window
@@ -1157,7 +1169,7 @@ ApplicationWindow {
         id: sidebar
         anchors { top: toolbarLine.bottom; bottom: debug.top; left: parent.left }
         width: FiliTheme.sidebarWidth
-        current: win.nearby && !win.picking ? "nearby:" : win.networkView ? "network:" : folder.shown
+        current: win.nearby && !win.picking ? "nearby:" : win.usage && !win.picking ? "usage:" : win.networkView ? "network:" : folder.shown
         onOpen: p => win.open(p)
         onConnectTo: address => connectBox.open(address)
         onOpenServer: (uri, name) => Fili.listShares(uri, name)
@@ -1224,6 +1236,8 @@ ApplicationWindow {
         function onChanged() {
             if (win.nearby && folder.shown !== win.nearbyFrom)
                 win.nearby = false;
+            if (win.usage && folder.shown !== win.usageFrom)
+                win.usage = false;
         }
     }
     NearbyView {
@@ -1236,6 +1250,23 @@ ApplicationWindow {
             noticeTimer.restart();
         }
         onOpenPath: p => win.open(p)
+    }
+    UsageView {
+        id: diskUsage
+        anchors { top: toolbarLine.bottom; bottom: debug.top; left: sideLine.right; right: parent.right }
+        visible: win.usage && !win.picking
+        z: 5
+        // Its Trash goes through the folder's (Undo brings the items back); Show in Casier goes to the item
+        trashPaths: paths => {
+            folder.trash(paths.join("\n"), files.currentIndex);
+            files.reloaded();
+            return paths.filter(p => !Fili.pathExists(p));
+        }
+        reveal: p => win.reveal(p)
+        onClosed: {
+            win.usage = false;
+            files.focusList();
+        }
     }
     FileList {
         id: files
@@ -3034,29 +3065,6 @@ ApplicationWindow {
     }
     readonly property bool quickLookOpen: quickLookLoader.item !== null && quickLookLoader.item.visible
 
-    // Disk Usage (View > Disk Usage…): what fills the folder shown, as a map; created on first use. Its Trash goes through
-    // the folder's (Undo brings the items back), "Show in Casier" goes to the item.
-    Loader {
-        id: diskUsageLoader
-        anchors.fill: parent
-        z: 215
-        active: false
-        source: "DiskUsage.qml"
-        onLoaded: {
-            item.trashPaths = paths => {
-                folder.trash(paths.join("\n"), files.currentIndex);
-                files.reloaded();
-                return paths.filter(p => !Fili.pathExists(p));
-            };
-            item.reveal = p => win.reveal(p);
-            item.closed.connect(() => files.focusList());
-        }
-    }
-    readonly property bool diskUsageOpen: diskUsageLoader.item !== null && diskUsageLoader.item.visible
-    function showDiskUsage() {
-        diskUsageLoader.active = true;
-        diskUsageLoader.item.open(folder.shown);
-    }
     readonly property bool quickLookSelectable: quickLookOpen && quickLookLoader.item.selectable
 
     // About Casier (display name of fili-file): icon, name, alias, version and the rest of the card

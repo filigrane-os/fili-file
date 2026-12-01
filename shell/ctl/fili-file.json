@@ -7,7 +7,7 @@
   "commands": [
     {
       "verb": "goto",
-      "args": "PATH|network:|nearby:",
+      "args": "PATH|network:|nearby:|usage:",
       "summary": "Open a folder or a place of the sidebar (starts a window if none is open)",
       "reads": false
     },

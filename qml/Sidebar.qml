@@ -250,7 +250,7 @@ Rectangle {
             DropArea {
                 id: drop
                 anchors.fill: parent
-                enabled: row.path !== "nearby:" && row.path !== "network:"
+                enabled: !/^[a-z]+:$/.test(row.path)
                 onDropped: d => {
                     side.dropped(d.urls.map(u => u.toString()).join("\n"), row.path, DropMode.isCopy(d));
                     d.acceptProposedAction();
@@ -328,7 +328,7 @@ Rectangle {
                         return;
                     }
                     if (e.button === Qt.RightButton) {
-                        if (row.path !== "" && row.path !== "nearby:" && row.path !== "network:") {
+                        if (row.path !== "" && !/^[a-z]+:$/.test(row.path)) {
                             const p = area.mapToItem(null, e.x, e.y);
                             side.context(row.path, row.removable, row.section === Fili.tr("Recents"), p.x, p.y);
                         }

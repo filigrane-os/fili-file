@@ -1,5 +1,6 @@
-// Disk Usage (View > Disk Usage…, Ctrl+Shift+U): what fills the folder shown, as a map of tiles sized by the space each
-// item takes (usage.rs scans it in the background). Tiles are coloured by kind; a folder a program makes again by itself
+// Disk Usage (Locations > Disk Usage for the home folder, View > Disk Usage… or Ctrl+Shift+U for the folder shown): what
+// fills it, as a map of tiles sized by the space each item takes (usage.rs scans it in the background), in place of the
+// file list. Tiles are coloured by kind; a folder a program makes again by itself
 // (caches, node_modules, Rust target…) carries the regenerate mark. Click a folder to go into it, the path at the top or
 // Backspace to go back up; click a file to see it in the footer. Right click (or Ctrl+click) marks an item for the
 // Trash: "Move to Trash" sends the marked ones through Casier (Undo brings them back). Esc closes.
@@ -9,10 +10,7 @@ import Fili.UI
 
 Rectangle {
     id: du
-    z: 215
-    visible: false
     color: FiliTheme.backgroundDeep
-    focus: visible
 
     // Folder scanned (absolute), level shown (relative to it), item under the pointer or chosen, marked items (rel -> true)
     property string root: ""
@@ -39,21 +37,22 @@ Rectangle {
         onRevChanged: du.relayout()
     }
 
+    // Measures path (Main shows the view)
     function open(path) {
         root = path;
         rel = "";
         items = [];
         focused = null;
         marked = {};
-        visible = true;
         forceActiveFocus();
         usage.scan(path);
     }
+    // Leaves the view (Esc): Main goes back to the folder list
     function close() {
         usage.cancel();
-        visible = false;
         closed();
     }
+    onVisibleChanged: if (visible) relayoutLater.restart(); else usage.cancel()
     function enter(r) {
         rel = r;
         focused = null;
@@ -180,7 +179,6 @@ Rectangle {
             anchors { right: parent.right; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
             spacing: FiliTheme.space2
             FiliButton { label: Fili.tr("Rescan"); enabledState: !usage.scanning; onClicked: du.open(du.root) }
-            FiliButton { label: Fili.tr("Done"); primary: true; onClicked: du.close() }
         }
     }
 
@@ -296,7 +294,7 @@ Rectangle {
             Text {
                 objectName: "usage-info"
                 width: parent.width
-                elide: Text.ElideMiddle
+                elide: Text.ElideRight
                 color: FiliTheme.text
                 font { family: FiliTheme.font; pixelSize: FiliTheme.size }
                 text: {
@@ -318,10 +316,8 @@ Rectangle {
                 label: Fili.tr("Show in Casier")
                 enabledState: du.focused !== null && du.focused.rest === undefined
                 onClicked: {
-                    const p = du.abs(du.focused.path);
-                    du.close();
                     if (du.reveal)
-                        du.reveal(p);
+                        du.reveal(du.abs(du.focused.path));
                 }
             }
             FiliButton {

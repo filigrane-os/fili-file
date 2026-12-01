@@ -743,7 +743,7 @@ def _():
     eq(app.state()["filter"], "alp")
 
 
-@test("disk usage: opens on the folder shown, measures it, closes with dialog cancel")
+@test("disk usage: in place of the list, on the folder shown or the home folder (usage: place), closed by a change of folder")
 def _():
     d = make("usage", {"node_modules/": "", "film.mkv": "x" * 300_000, "note.txt": "hello"})
     (d / "node_modules" / "lib.js").write_text("y" * 120_000)
@@ -753,9 +753,12 @@ def _():
     u = app.state()["disk_usage"]
     eq((u["root"], u["level"], u["files"]), (str(d), "", 3), "disk usage")
     assert u["tiles"] >= 2, u
-    eq(app.state()["dialog"], "disk-usage", "dialog")
-    app.ok("dialog", "cancel")
+    # Another folder closes the view; the place "usage:" of the sidebar measures the home folder
+    app.ok("goto", str(DATA))
     eq(app.state()["disk_usage"], None, "closed")
+    app.ok("goto", "usage:")
+    app.wait(lambda: (app.state()["disk_usage"] or {}).get("root") == os.environ["HOME"], what="home folder measured")
+    app.ok("goto", str(DATA))
 
 
 def main():

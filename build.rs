@@ -22,7 +22,7 @@ fn main() {
                 "qml/FileList.qml",
                 "qml/Preview.qml",
                 "qml/QuickLook.qml",
-                "qml/DiskUsage.qml",
+                "qml/UsageView.qml",
                 "qml/PdfView.qml",
                 "qml/PreviewButton.qml",
                 "qml/BandSelect.qml",

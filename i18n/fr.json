@@ -304,7 +304,6 @@
  "Code": "Code",
  "Other": "Autres",
  "Rescan": "Mesurer à nouveau",
- "Done": "Terminé",
  "Measuring “%1”…": "Mesure de « %1 »…",
  "%1 files · %2": "%1 fichiers · %2",
  "This folder is empty": "Ce dossier est vide",
@@ -315,5 +314,6 @@
  "%1 in this folder": "%1 dans ce dossier",
  "%1 can be regenerated": "%1 régénérables",
  "Show in Casier": "Afficher dans Casier",
- "Move %1 to Trash": "Mettre %1 à la corbeille"
+ "Move %1 to Trash": "Mettre %1 à la corbeille",
+ "Disk Usage": "Occupation du disque"
 }

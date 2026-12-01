@@ -3730,6 +3730,8 @@ impl Fili {
         }
         // Connected servers and shares (results view, not a folder)
         items.push((devices, i18n::tr("Network").to_string(), "network:".into(), "network-workgroup", String::new()));
+        // What fills the disk (the window's Disk Usage view of the home folder, not a folder)
+        items.push((devices, i18n::tr("Disk Usage").to_string(), "usage:".into(), "drive-harddisk", String::new()));
         items.push((devices, i18n::tr("Computer").to_string(), "/".into(), "computer", String::new()));
         // Removable volumes: not mounted, a click mounts them (path empty, dev set)
         for v in volumes::list() {
