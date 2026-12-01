@@ -1,6 +1,6 @@
 // Finder-style sidebar: places (home folder, XDG folders, GTK bookmarks, trash) and devices, in foldable sections.
 // Same look as the kit's FiliSidebarSection / FiliSidebarRow (fili-ui 0.9, "night ink"): headings in tracked small
-// capitals, monochrome glyphs in textSecondary (text on the selected row), the place shown on the neutral selection wash.
+// capitals, monochrome glyphs in the accent colour (bright accent on the selected row), the place shown on the neutral selection wash.
 // The rows stay local: they carry the drag to reorder favorites, drops of files and the eject button.
 import QtQuick
 import Fili.Files
@@ -79,7 +79,7 @@ Rectangle {
     }
     function reload() {
         places.clear();
-        JSON.parse(Fili.places(side.hex(FiliTheme.textSecondary), side.hex(FiliTheme.text))).forEach(p => places.append(p));
+        JSON.parse(Fili.places(side.hex(FiliTheme.accentColor), side.hex(FiliTheme.accentBright))).forEach(p => places.append(p));
     }
     // '#rrggbb' of a theme colour (the glyph files are drawn opaque)
     function hex(c) {
@@ -93,11 +93,11 @@ Rectangle {
             side.reload();
         }
     }
-    // The glyphs are drawn in the text colours: a new theme (or mode) needs new files
+    // The glyphs are drawn in the accent colours: a new accent (or theme, or mode) needs new files
     Connections {
         target: FiliTheme
-        function onTextSecondaryChanged() { side.reload(); }
-        function onTextChanged() { side.reload(); }
+        function onAccentColorChanged() { side.reload(); }
+        function onAccentBrightChanged() { side.reload(); }
     }
 
     ListView {
