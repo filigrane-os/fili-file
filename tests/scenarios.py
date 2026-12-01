@@ -743,6 +743,21 @@ def _():
     eq(app.state()["filter"], "alp")
 
 
+@test("disk usage: opens on the folder shown, measures it, closes with dialog cancel")
+def _():
+    d = make("usage", {"node_modules/": "", "film.mkv": "x" * 300_000, "note.txt": "hello"})
+    (d / "node_modules" / "lib.js").write_text("y" * 120_000)
+    app.ok("goto", str(d))
+    app.ok("action", "disk-usage")
+    app.wait(lambda: (app.state()["disk_usage"] or {}).get("scanning") is False, what="end of the scan")
+    u = app.state()["disk_usage"]
+    eq((u["root"], u["level"], u["files"]), (str(d), "", 3), "disk usage")
+    assert u["tiles"] >= 2, u
+    eq(app.state()["dialog"], "disk-usage", "dialog")
+    app.ok("dialog", "cancel")
+    eq(app.state()["disk_usage"], None, "closed")
+
+
 def main():
     global app
     app = App()

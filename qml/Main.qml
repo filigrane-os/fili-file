@@ -319,6 +319,7 @@ ApplicationWindow {
     Action { id: aHidden; text: Fili.tr("Show Hidden Files"); shortcut: "Ctrl+H"; checkable: true; checked: folder.showHidden; onTriggered: win.show(folder.toggleHidden(files.currentIndex)) }
     Action { id: aRefresh; text: Fili.tr("Reload"); shortcut: "F5"; onTriggered: win.show(folder.refresh(files.currentIndex)) }
     Action { id: aRefreshAlt; shortcut: "Ctrl+R"; onTriggered: win.show(folder.refresh(files.currentIndex)) }
+    Action { id: aDiskUsage; text: Fili.tr("Disk Usage…"); shortcut: "Ctrl+Shift+U"; enabled: win.canAct; onTriggered: win.showDiskUsage() }
     Action { id: aBack; text: Fili.tr("Back"); shortcut: "Alt+Left"; enabled: folder.canBack; onTriggered: win.show(folder.back()) }
     Action { id: aForward; text: Fili.tr("Forward"); shortcut: "Alt+Right"; enabled: folder.canForward; onTriggered: win.show(folder.forward()) }
     Action { id: aUp; text: Fili.tr("Enclosing Folder"); shortcut: "Alt+Up"; onTriggered: win.show(folder.up()) }
@@ -342,7 +343,7 @@ ApplicationWindow {
         "new-folder": aNewFolder, "open": aOpen, "info": aInfo, "quick-look": aQuickLook, "share": aShare, "nearby": aNearby, "trash": aTrash, "put-back": aPutBack, "empty-trash": aEmpty, "close": aClose, "new-tab": aNewTab, "detach-tab": aDetachTab, "next-tab": aNextTab, "prev-tab": aPrevTab, "about": aAbout,
         "undo": aUndo, "cut": aCut, "copy": aCopy, "paste": aPaste, "duplicate": aDuplicate, "compress": aCompress, "extract": aExtract, "rename": aRename, "bulk-rename": aBulk,
         "select-all": aSelectAll, "invert-selection": aInvert, "select-matching": aMatch, "select-same-kind": aSameKind, "terminal": aTerminal, "view-list": aList, "view-icons": aGrid, "toggle-hidden": aHidden, "toggle-preview": aPreview, "toggle-header": aHeader, "toggle-footer": aFooter, "debug": aDebug, "toggle-window-buttons": aWindowButtons, "window-actions": aWindowPanel, "copy-path": aCopyPath, "copy-name": aCopyName, "copy-stem": aCopyStem, "copy-parent": aCopyParent,
-        "reload": aRefresh, "back": aBack, "forward": aForward, "up": aUp, "move-favorite-up": aFavUp, "move-favorite-down": aFavDown, "path": aPath, "connect-server": aConnect, "search": aSearch
+        "reload": aRefresh, "back": aBack, "forward": aForward, "up": aUp, "move-favorite-up": aFavUp, "move-favorite-down": aFavDown, "path": aPath, "connect-server": aConnect, "search": aSearch, "disk-usage": aDiskUsage
     })
     // Files of the selection that can be sent (folders are not sent as they are)
     function shareable() {
@@ -660,6 +661,13 @@ ApplicationWindow {
         case "openwith":
             accept ? openWithBox.apply() : (openWithBox.visible = false);
             return { ok: true };
+        case "disk-usage":
+            // accept = Move to Trash the marked items (no confirmation: Undo brings them back), cancel = Done
+            if (accept)
+                diskUsageLoader.item.trashMarked();
+            else
+                diskUsageLoader.item.close();
+            return { ok: true };
         case "info":
         case "about":
         case "password":
@@ -676,7 +684,7 @@ ApplicationWindow {
     }
     // Open dialog, otherwise ""
     function dialogName() {
-        const open = { menu: menu.visible, confirm: confirm.visible, info: infoCard.visible, match: matchBox.visible, bulk: bulkBox.visible, conflict: conflictBox.visible, compress: compressBox.visible, openwith: openWithBox.visible, password: passwordBox.visible, share: shareBox.visible, connect: connectBox.visible, about: aboutCard.visible };
+        const open = { menu: menu.visible, confirm: confirm.visible, info: infoCard.visible, match: matchBox.visible, bulk: bulkBox.visible, conflict: conflictBox.visible, compress: compressBox.visible, openwith: openWithBox.visible, password: passwordBox.visible, share: shareBox.visible, connect: connectBox.visible, about: aboutCard.visible, "disk-usage": diskUsageOpen };
         for (const k in open)
             if (open[k])
                 return k;
@@ -707,7 +715,8 @@ ApplicationWindow {
                 dialog: dialogName(),
                 notice: win.notice,
                 busy: win.working,
-                can_act: win.canAct
+                can_act: win.canAct,
+                disk_usage: diskUsageOpen ? { root: diskUsageLoader.item.root, level: diskUsageLoader.item.rel, scanning: diskUsageLoader.item.scanning, files: diskUsageLoader.item.files, tiles: diskUsageLoader.item.items.length, marked: diskUsageLoader.item.markedList } : null
             }
         };
     }
@@ -789,7 +798,7 @@ ApplicationWindow {
     // No menu bar in the window: the menu lives in the fili-bar (fallback appmenu/fili-file.json, commands above)
 
     // No file shortcuts while typing (rename, path) or under the confirmation
-    readonly property bool typing: menu.visible || nameInput.activeFocus || files.editing || pathBar.editing || searchInput.hasFocus || confirm.visible || infoCard.visible || matchBox.visible || bulkBox.visible || conflictBox.visible || compressBox.visible || openWithBox.visible || passwordBox.visible || shareBox.visible || connectBox.visible || aboutCard.visible
+    readonly property bool typing: menu.visible || nameInput.activeFocus || files.editing || pathBar.editing || searchInput.hasFocus || confirm.visible || infoCard.visible || matchBox.visible || bulkBox.visible || conflictBox.visible || compressBox.visible || openWithBox.visible || passwordBox.visible || shareBox.visible || connectBox.visible || aboutCard.visible || diskUsageOpen
     function trashSelection() {
         const row = folder.trash(files.targetsText(), files.currentIndex);
         files.reloaded();
@@ -3024,6 +3033,30 @@ ApplicationWindow {
         }
     }
     readonly property bool quickLookOpen: quickLookLoader.item !== null && quickLookLoader.item.visible
+
+    // Disk Usage (View > Disk Usage…): what fills the folder shown, as a map; created on first use. Its Trash goes through
+    // the folder's (Undo brings the items back), "Show in Casier" goes to the item.
+    Loader {
+        id: diskUsageLoader
+        anchors.fill: parent
+        z: 215
+        active: false
+        source: "DiskUsage.qml"
+        onLoaded: {
+            item.trashPaths = paths => {
+                folder.trash(paths.join("\n"), files.currentIndex);
+                files.reloaded();
+                return paths.filter(p => !Fili.pathExists(p));
+            };
+            item.reveal = p => win.reveal(p);
+            item.closed.connect(() => files.focusList());
+        }
+    }
+    readonly property bool diskUsageOpen: diskUsageLoader.item !== null && diskUsageLoader.item.visible
+    function showDiskUsage() {
+        diskUsageLoader.active = true;
+        diskUsageLoader.item.open(folder.shown);
+    }
     readonly property bool quickLookSelectable: quickLookOpen && quickLookLoader.item.selectable
 
     // About Casier (display name of fili-file): icon, name, alias, version and the rest of the card

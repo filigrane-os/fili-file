@@ -66,6 +66,7 @@
         { "label": "Show Hidden Files", "keys": "Ctrl+H", "exec": "fili-file ctl --pid %pid action toggle-hidden" },
         { "sep": true },
         { "label": "Reload", "keys": "F5", "exec": "fili-file ctl --pid %pid action reload" },
+        { "label": "Disk Usage…", "keys": "Ctrl+Shift+U", "exec": "fili-file ctl --pid %pid action disk-usage" },
         { "sep": true },
         { "label": "Debug Logs", "keys": "Ctrl+Shift+L", "exec": "fili-file ctl --pid %pid action debug" }
       ]

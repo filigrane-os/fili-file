@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.21.0
+
+- View > Disk Usage… (Ctrl+Shift+U): what fills the folder shown, as a map of tiles sized by the space each item really takes on
+  the disk. The scan stays on the folder's file system, follows no link and counts a hard-linked file once. Tiles are coloured
+  by kind (videos, pictures, sound, documents, archives, code); folders a program makes again by itself (caches, node_modules,
+  Rust target, Python virtual environments…) carry ↻ "can be regenerated", and the footer says how much of the folder they hold.
+  Click a folder to go into it, the path at the top or Backspace to come back; right click (or Ctrl+click) marks items, Move to
+  Trash sends them through Casier's trash (Undo brings them back); Show in Casier goes to the item.
+  `fili-file ctl action disk-usage`, `state` gives `disk_usage`, `dialog accept|cancel`.
+
 ## 1.20.0
 
 The "night ink" look of `fili-ui` v0.9.1, as in Facteur.

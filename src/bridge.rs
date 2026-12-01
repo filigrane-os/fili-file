@@ -606,8 +606,41 @@ pub mod qobject {
         fn publish_context(self: &Fili, location: &QString, selection: &QString, results: &QString, disabled: &QString);
     }
 
+    // Disk Usage (View > Disk Usage…): a folder scanned in the background, its levels laid out as a treemap (usage.rs)
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qproperty(QString, root, READ, NOTIFY = usage_changed)]
+        #[qproperty(bool, scanning, READ, NOTIFY = usage_changed)]
+        // While scanning: files and bytes seen so far; then the total, and what can be regenerated
+        #[qproperty(i32, files, READ, NOTIFY = usage_changed)]
+        #[qproperty(QString, bytes, READ, NOTIFY = usage_changed)]
+        #[qproperty(QString, regenerable, READ, NOTIFY = usage_changed)]
+        // Counts the changes of the tree (new scan, item moved to the trash): the views read their level again
+        #[qproperty(i32, rev, READ, NOTIFY = usage_changed)]
+        type DiskUsage = super::DiskUsageRust;
+
+        #[qsignal]
+        #[cxx_name = "usageChanged"]
+        fn usage_changed(self: Pin<&mut DiskUsage>);
+        #[qinvokable]
+        fn scan(self: Pin<&mut DiskUsage>, path: &QString);
+        #[qinvokable]
+        fn cancel(self: Pin<&mut DiskUsage>);
+        // Items of the level rel (relative to the root, "" = the root) laid out in w x h, as JSON (usage::level_json)
+        #[qinvokable]
+        fn level(self: &DiskUsage, rel: &QString, w: f64, h: f64) -> QString;
+        // One item: {name, size, sizeText, files, dir, regen, kind}, or {} when unknown
+        #[qinvokable]
+        fn item(self: &DiskUsage, rel: &QString) -> QString;
+        // The item was moved to the trash: taken off the tree and the totals
+        #[qinvokable]
+        fn forget(self: Pin<&mut DiskUsage>, rel: &QString);
+    }
+
     impl cxx_qt::Initialize for Fili {}
     impl cxx_qt::Threading for Fili {}
+    impl cxx_qt::Threading for DiskUsage {}
     impl cxx_qt::Initialize for FolderModel {}
     impl cxx_qt::Threading for FolderModel {}
 }
@@ -2825,6 +2858,120 @@ impl cxx_qt::Initialize for FolderModel {
         self.as_mut().rust_mut().watcher = Watcher::new(move || {
             let _ = qt.queue(|m| m.live_reload());
         });
+    }
+}
+
+// Disk Usage: the tree of the last scan, and the progress of the one running
+#[derive(Default)]
+pub struct DiskUsageRust {
+    root: QString,
+    scanning: bool,
+    files: i32,
+    bytes: QString,
+    regenerable: QString,
+    rev: i32,
+    tree: Option<crate::usage::Node>,
+    job: Option<Arc<crate::usage::Progress>>,
+}
+
+impl qobject::DiskUsage {
+    fn scan(mut self: Pin<&mut Self>, path: &QString) {
+        self.as_mut().cancel();
+        let root = PathBuf::from(path.to_string());
+        let job = Arc::new(crate::usage::Progress::default());
+        {
+            let mut r = self.as_mut().rust_mut();
+            r.root = path.clone();
+            r.scanning = true;
+            r.tree = None;
+            r.files = 0;
+            r.bytes = QString::default();
+            r.regenerable = QString::default();
+            r.rev += 1;
+            r.job = Some(job.clone());
+        }
+        self.as_mut().usage_changed();
+        // Progress four times a second, while the scan runs
+        let (tick, qt) = (job.clone(), self.qt_thread());
+        std::thread::spawn(move || {
+            while !tick.done.load(Ordering::Relaxed) && !tick.stop.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let (files, bytes) = (tick.files.load(Ordering::Relaxed), tick.bytes.load(Ordering::Relaxed));
+                let same = tick.clone();
+                let _ = qt.queue(move |mut m| {
+                    if m.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &same)) {
+                        let mut r = m.as_mut().rust_mut();
+                        r.files = files.min(i32::MAX as u64) as i32;
+                        r.bytes = QString::from(&fs::size(bytes));
+                        m.as_mut().usage_changed();
+                    }
+                });
+            }
+        });
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let tree = crate::usage::scan(&root, &job);
+            job.done.store(true, Ordering::Relaxed);
+            let _ = qt.queue(move |mut m| {
+                if !m.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &job)) {
+                    return;
+                }
+                let mut r = m.as_mut().rust_mut();
+                r.files = tree.files.min(i32::MAX as u64) as i32;
+                r.bytes = QString::from(&fs::size(tree.size));
+                r.regenerable = QString::from(&fs::size(crate::usage::regenerable_total(&tree)));
+                r.tree = Some(tree);
+                r.scanning = false;
+                r.job = None;
+                r.rev += 1;
+                m.as_mut().usage_changed();
+            });
+        });
+    }
+
+    fn cancel(mut self: Pin<&mut Self>) {
+        let Some(job) = self.as_mut().rust_mut().job.take() else { return };
+        job.stop.store(true, Ordering::Relaxed);
+        self.as_mut().rust_mut().scanning = false;
+        self.as_mut().usage_changed();
+    }
+
+    fn level(&self, rel: &QString, w: f64, h: f64) -> QString {
+        match &self.tree {
+            Some(t) => QString::from(&crate::usage::level_json(t, &rel.to_string(), w, h, 120, fs::size)),
+            None => QString::from("[]"),
+        }
+    }
+
+    fn item(&self, rel: &QString) -> QString {
+        let Some(n) = self.tree.as_ref().and_then(|t| t.find(&rel.to_string())) else { return QString::from("{}") };
+        QString::from(&format!(
+            "{{\"name\":{},\"size\":{},\"sizeText\":{},\"files\":{},\"dir\":{},\"regen\":{},\"kind\":\"{}\",\"regenBytes\":{},\"regenText\":{}}}",
+            crate::config::json_str(&n.name),
+            n.size,
+            crate::config::json_str(&fs::size(n.size)),
+            n.files,
+            n.dir,
+            n.regen,
+            n.kind().name(),
+            crate::usage::regenerable_total(n),
+            crate::config::json_str(&fs::size(crate::usage::regenerable_total(n)))
+        ))
+    }
+
+    fn forget(mut self: Pin<&mut Self>, rel: &QString) {
+        let rel = rel.to_string();
+        let mut r = self.as_mut().rust_mut();
+        let Some(t) = r.tree.as_mut() else { return };
+        if !t.remove(&rel) {
+            return;
+        }
+        let (files, size, regen) = (t.files, t.size, crate::usage::regenerable_total(t));
+        r.files = files.min(i32::MAX as u64) as i32;
+        r.bytes = QString::from(&fs::size(size));
+        r.regenerable = QString::from(&fs::size(regen));
+        r.rev += 1;
+        self.as_mut().usage_changed();
     }
 }
 

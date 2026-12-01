@@ -213,7 +213,7 @@ fn valid(kind: Kind, s: &str) -> bool {
     }
 }
 
-fn json_str(s: &str) -> String {
+pub fn json_str(s: &str) -> String {
     let mut o = String::from("\"");
     for c in s.chars() {
         match c {

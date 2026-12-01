@@ -336,6 +336,11 @@
       "label": "Search",
       "keys": "Ctrl+F",
       "args": "[TEXT]"
+    },
+    {
+      "name": "disk-usage",
+      "label": "Disk Usage…",
+      "keys": "Ctrl+Shift+U"
     }
   ]
 }
