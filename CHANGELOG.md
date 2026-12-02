@@ -1,9 +1,16 @@
 # Changelog
 
-## 1.21.1
+## 1.21.2
 
 - Open With: an application that asks for a terminal (Neovim, htop…) runs in the user's terminal ($TERMINAL, xdg-terminal-exec,
   then Aéroport, foot, kitty…, each with its own syntax) instead of always foot.
+
+## 1.21.1
+
+- Sidebar: the glyphs take the accent colour again (the bright accent on the place shown), as before 1.20.0; the headings and
+  the neutral selection wash stay.
+- File list and grid: the file icons take the accent colour of the mode, like the folders: the theme's blank document keeps its
+  shading in the accent, the file type glyphs were grey.
 
 ## 1.21.0
 
