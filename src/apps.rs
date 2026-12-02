@@ -234,7 +234,7 @@ pub fn command(app: &App, path: &str) -> Vec<String> {
     if any || !cur.is_empty() {
         args.push(cur);
     }
-    let mut out: Vec<String> = args
+    let out: Vec<String> = args
         .into_iter()
         .map(|a| {
             let mut s = String::new();
@@ -254,10 +254,11 @@ pub fn command(app: &App, path: &str) -> Vec<String> {
         })
         .filter(|a| !a.is_empty())
         .collect();
-    if app.terminal {
-        out.splice(0..0, ["foot".to_string(), "-e".to_string()]);
+    // Terminal=true: in the user's terminal ($TERMINAL, xdg-terminal-exec, then Aéroport, foot…); none found, run it bare
+    match crate::tools::terminal() {
+        Some(term) if app.terminal => crate::tools::terminal_exec(&term, out),
+        _ => out,
     }
-    out
 }
 
 
@@ -278,7 +279,8 @@ mod tests {
         let app = |exec: &str, terminal| App { id: "a".into(), name: "a".into(), exec: exec.into(), terminal, hidden: false, wm_class: String::new(), categories: Vec::new() };
         assert_eq!(command(&app("viewer --file=%f %i", false), "/tmp/a b.png"), ["viewer", "--file=/tmp/a b.png"]);
         assert_eq!(command(&app("\"/opt/my app/run\" --x %U 100%%", false), "/p"), ["/opt/my app/run", "--x", "/p", "100%"]);
-        assert_eq!(command(&app("vim %F", true), "/p"), ["foot", "-e", "vim", "/p"]);
+        let term = command(&app("vim %F", true), "/p");
+        assert!(term.ends_with(&["vim".to_string(), "/p".to_string()]), "{term:?}");
     }
 
     #[test]
