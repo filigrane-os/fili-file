@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.22.0
+
+- Quick Look of a text, a table or a folder listing: hold Ctrl and drag to select only the text inside a rectangle (a column
+  of a CSV, of `ls -l`); Copy takes the block. fili-ui kit v0.12.0.
+
 ## 1.21.2
 
 - Open With: an application that asks for a terminal (Neovim, htop…) runs in the user's terminal ($TERMINAL, xdg-terminal-exec,
