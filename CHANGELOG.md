@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.1
+
+- Open With: an application that asks for a terminal (Neovim, htop…) runs in the user's terminal ($TERMINAL, xdg-terminal-exec,
+  then Aéroport, foot, kitty…, each with its own syntax) instead of always foot.
+
 ## 1.21.0
 
 - Disk Usage, in Locations of the sidebar (the home folder) and in View > Disk Usage… (Ctrl+Shift+U, the folder shown): what
