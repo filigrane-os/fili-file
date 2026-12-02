@@ -58,11 +58,12 @@ Rectangle {
     // the shortcuts of the window come before the keys of the overlay
     function copySelection() {
         if (docKind === "pdf") pdfView.copySelection();
+        else if (docView.visible && docBlock.active) docBlock.copy();
         else if (docView.visible && docLabel.selectedText !== "") Fili.copyText(docLabel.selectedText);
     }
     function selectAll() {
         if (docKind === "pdf") pdfView.selectAll();
-        else if (docView.visible) docLabel.selectAll();
+        else if (docView.visible) { docBlock.clear(); docLabel.selectAll(); }
     }
     function sizeText(n) {
         if (n < 1024) return n + " B";
@@ -234,6 +235,8 @@ Rectangle {
                 font.pixelSize: FiliTheme.sizeList
                 color: FiliTheme.text
             }
+            // Ctrl + drag: the text inside a rectangle (a column of a table)
+            FiliBlockSelect { id: docBlock; target: docLabel; flick: docView }
         }
         // PDF: pages drawn by QtPdf, the text can be selected with the mouse
         PdfView {
