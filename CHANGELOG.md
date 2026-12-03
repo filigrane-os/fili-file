@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.23.0
+
+- The sidebar folds to a rail of icons with their names under them: the button at the start of the header, Ctrl+B,
+  View > Fold Sidebar to Icons, and by itself below 900 px of window width. The choice is kept between launches.
+- The keyboard cursor follows a favorite that was dragged to another place.
+- fili-ui kit v0.18.0.
+
+
 ## 1.22.0
 
 - Quick Look of a text, a table or a folder listing: hold Ctrl and drag to select only the text inside a rectangle (a column
