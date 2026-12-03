@@ -315,5 +315,10 @@
  "%1 can be regenerated": "%1 régénérables",
  "Show in Casier": "Afficher dans Casier",
  "Move %1 to Trash": "Mettre %1 à la corbeille",
- "Disk Usage": "Occupation du disque"
+ "Disk Usage": "Occupation du disque",
+  "Fold the sidebar to icons": "Réduire la barre latérale en icônes",
+  "Show the sidebar": "Afficher la barre latérale",
+  "Fold Sidebar to Icons": "Réduire la barre latérale en icônes",
+  "Eject": "Éjecter",
+  "Forget": "Oublier"
 }

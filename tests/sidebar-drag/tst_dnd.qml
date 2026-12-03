@@ -25,23 +25,25 @@ Item {
     TestCase {
         name: "sidebar"
         when: windowShown
-        function rowCenter(i) {
-            // contentItem y of row i via the ListView
-            const list = findList(side);
-            const it = list.itemAtIndex(i);
-            return it.mapToItem(side, it.width / 2, it.height / 2);
-        }
-        function findList(o) {
-            for (let i = 0; i < o.children.length; ++i) {
-                const c = o.children[i];
-                if (c.hasOwnProperty("currentIndex")) return c;
+        // The row of places[i]: the kit's rows of the sidebar carry that index (`at`)
+        function findRow(o, i) {
+            if (o.at === i && o.visible)
+                return o;
+            for (let k = 0; k < o.children.length; ++k) {
+                const r = findRow(o.children[k], i);
+                if (r)
+                    return r;
             }
             return null;
         }
+        function rowCenter(i) {
+            wait(20);
+            const it = findRow(side, i);
+            return it.mapToItem(side, it.width / 2, it.height / 2);
+        }
         function test_drag_down_reorders() {
             compare(Fili.favs.join(","), "/a,/b,/c,/d");
-            const list = findList(side);
-            // rows 0..3 are the favorites (the heading is a section delegate, not a row), row 4 is in Locations
+            // places 0..3 are the favorites, place 4 is in Locations
             const a = rowCenter(0), c = rowCenter(2);
             mousePress(side, a.x, a.y);
             mouseMove(side, a.x, a.y + 10);
@@ -54,7 +56,7 @@ Item {
             mouseRelease(side, c.x, c.y);
             compare(Fili.favs.join(","), "/b,/c,/a,/d");
             compare(side.dragFrom, -1);
-            compare(list.currentIndex, 2, "the cursor follows the moved favorite");
+            compare(side.cursor, 2, "the cursor follows the moved favorite");
         }
         function test_a_click_is_not_a_drag() {
             Fili.calls = [];
@@ -74,6 +76,19 @@ Item {
             mouseMove(side, x.x, rowCenter(1).y);
             mouseRelease(side, x.x, rowCenter(1).y);
             compare(opened.length, 0, "no navigation after a drag");
+        }
+        function test_a_second_drag_after_a_move() {
+            const before = Fili.favs.slice();
+            for (let n = 0; n < 2; ++n) {
+                const a = rowCenter(0), b = rowCenter(1);
+                mousePress(side, a.x, a.y);
+                mouseMove(side, a.x, a.y + 10);
+                mouseMove(side, b.x, b.y);
+                compare(side.dragTo, 1, "drag " + n);
+                mouseRelease(side, b.x, b.y);
+                wait(50);
+            }
+            compare(Fili.favs.join(","), before.join(","));
         }
         function test_it_stays_inside_the_section() {
             const a = rowCenter(1);
