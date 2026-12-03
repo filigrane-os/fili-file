@@ -335,7 +335,7 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "volumeError"]
         fn volume_error(self: Pin<&mut Fili>, message: &QString);
-        // Merged theme (defaults of theme.toml + ~/.config/filigrane/fili-file.toml), as JSON: see config::theme_json_from
+        // Merged theme (kit reader: theme in use + theme.toml + ~/.config/filigrane/fili-file.toml), as JSON: see config::theme_json
         #[qinvokable]
         #[cxx_name = "themeJson"]
         fn theme_json(self: &Fili) -> QString;

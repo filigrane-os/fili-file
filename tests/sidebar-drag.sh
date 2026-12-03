@@ -17,7 +17,7 @@ W="$(mktemp -d)"
 trap 'find "$W" -mindepth 1 -delete 2>/dev/null; rmdir "$W" 2>/dev/null' EXIT
 cp -r "$ROOT/tests/sidebar-drag/Fili" "$ROOT/tests/sidebar-drag/tst_dnd.qml" "$W/"
 cp "$ROOT/qml/Sidebar.qml" "$W/Fili/Files/"
-python3 -I - "$ROOT/theme.toml" >"$W/theme.json" <<'PY'
+python3 -I - "$(dirname "$KIT")/themes/filigrane.toml" >"$W/theme.json" <<'PY'
 import json, sys, tomllib
 t = tomllib.load(open(sys.argv[1], "rb"))["theme"]
 base = {k: v for k, v in t.items() if not isinstance(v, dict)}
