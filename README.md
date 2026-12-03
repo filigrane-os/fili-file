@@ -209,8 +209,9 @@ file_icon = ""            # icon name for every regular file (default: by type)
 ```
 
 Colors, fonts, sizes and radii live in the `[theme]`, `[theme.dark]`, `[theme.light]` and `[theme.accents]` sections.
-`~/.config/filigrane/theme.toml` (same sections) applies to every Filigrane application, and the defaults are in
-[`theme.toml`](theme.toml). The first one found wins, in this order: `fili-file.toml`, `theme.toml`, built-in defaults.
+`~/.config/filigrane/theme.toml` (same sections) applies to every Filigrane application, and a named theme
+(`fili-theme use`, `[theme] base`) sits below it. The first one found wins, in this order: `fili-file.toml`, `theme.toml`,
+the theme in use, the reference theme of the [fili-ui](https://github.com/filigrane-os/fili-ui) kit.
 
 **Icon themes.** Casier follows the freedesktop icon theme specification (`index.theme`, `Inherits`, hicolor last) and
 uses the theme set in `icon_theme`, else the desktop's (gsettings, then GTK `settings.ini`), else Adwaita. A theme can

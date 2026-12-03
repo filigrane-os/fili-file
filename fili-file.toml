@@ -64,7 +64,7 @@
 # Theme. Each key may be set in [theme] (both modes) or in a mode section
 # ([theme.dark], [theme.light]); a mode section wins for that mode only.
 # Lookup order: this file > ~/.config/filigrane/theme.toml (all Filigrane
-# applications) > built-in defaults (theme.toml in the source tree).
+# applications) > the theme in use (fili-theme use) > the reference theme (fili-ui).
 # Colors: "#rgb", "#rrggbb" or "#aarrggbb". Sizes and spacings: integers (px).
 # An invalid value is ignored.
 # ---------------------------------------------------------------------------

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.0
+
+- Named themes (`fili-theme use`, Settings > Appearance) now apply to Casier: the theme is read by the shared reader of the fili-ui kit.
+
 ## 1.23.0
 
 - The sidebar folds to a rail of icons with their names under them: the button at the start of the header, Ctrl+B,
