@@ -1,0 +1,6 @@
+module Fili.Files
+singleton Fili 1.0 Fili.qml
+singleton DropMode 1.0 DropMode.qml
+FolderModel 1.0 FolderModel.qml
+FileList 1.0 FileList.qml
+BandSelect 1.0 BandSelect.qml
