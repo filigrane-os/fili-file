@@ -16,6 +16,8 @@ ListModel {
     function has(p) { return rowOf(p.split("/").pop()) >= 0; }
     function describe(s) { return ""; }
     function find(s) { return -1; }
+    property int held: 0
+    function hold() { held++; }
     function sortBy(c, i) { return i; }
     function uris(s) { return ""; }
     function rename(path, name) {

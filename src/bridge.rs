@@ -111,6 +111,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setFilter"]
         fn set_filter(self: Pin<&mut FolderModel>, text: &QString);
+        // The user is working with the search results (pointer, scroll, selection): they stop moving, what is
+        // found next goes to the end, until the text searched changes
+        #[qinvokable]
+        fn hold(self: Pin<&mut FolderModel>);
         #[qinvokable]
         fn quicklook(self: &FolderModel, path: &QString);
         #[qinvokable]
@@ -663,7 +667,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const ROLE_NAME: i32 = 256;
@@ -1104,6 +1108,9 @@ pub struct FolderModelRust {
     // The whole content of the folder at every level (fuzzy search), built on the first keystroke
     index: Option<Vec<fs::Entry>>,
     indexing: bool,
+    // Search results in use (see hold), and when the next batch of the index may refresh them
+    held: bool,
+    next_refresh: Option<Instant>,
     rows: Vec<fs::Entry>,
     history_back: Vec<String>,
     history_forward: Vec<String>,
@@ -1257,6 +1264,12 @@ fn suggest(text: &str, limit: usize) -> Vec<(String, String, bool)> {
     jumps
 }
 
+// The entries of new that are not already among shown (by path), in their order
+fn missing(shown: &[fs::Entry], new: Vec<fs::Entry>) -> Vec<fs::Entry> {
+    let have: HashSet<&str> = shown.iter().map(|e| e.path.as_str()).collect();
+    new.into_iter().filter(|e| !have.contains(e.path.as_str())).collect()
+}
+
 fn base(p: &str) -> String {
     Path::new(p).file_name().map_or(p.to_string(), |n| n.to_string_lossy().into_owned())
 }
@@ -1338,10 +1351,56 @@ impl FolderModel {
     // Replaces the list (new folder, sort, hidden): the view starts again from zero
     fn rebuild(mut self: Pin<&mut Self>) {
         let rows = self.filtered();
+        self.as_mut().rust_mut().held = false;
         unsafe { self.as_mut().begin_reset_model() };
         self.as_mut().rust_mut().rows = rows;
         self.as_mut().set_status();
         unsafe { self.as_mut().end_reset_model() };
+    }
+
+    pub fn hold(mut self: Pin<&mut Self>) {
+        if !self.filter.to_string().trim().is_empty() {
+            self.as_mut().rust_mut().held = true;
+        }
+    }
+
+    // The index grew (or was read again) during a search. Results in use: no row moves. Otherwise best first.
+    fn refresh_results(mut self: Pin<&mut Self>) {
+        let started = Instant::now();
+        let new = self.filtered();
+        if self.held {
+            self.as_mut().keep_and_append(new);
+        } else if !self.rows.iter().map(|e| &e.path).eq(new.iter().map(|e| &e.path)) {
+            unsafe { self.as_mut().begin_reset_model() };
+            self.as_mut().rust_mut().rows = new;
+            unsafe { self.as_mut().end_reset_model() };
+        }
+        self.as_mut().set_status();
+        // Matching and reading 500 results runs on the interface thread: never more than a quarter of its time
+        let pause = (started.elapsed() * 4).max(Duration::from_millis(300));
+        self.as_mut().rust_mut().next_refresh = Some(Instant::now() + pause);
+        self.as_mut().changed();
+    }
+
+    // The rows shown stay in place (the ones no longer on the disk leave), the new results go after them
+    fn keep_and_append(mut self: Pin<&mut Self>, new: Vec<fs::Entry>) {
+        let none = QModelIndex::default();
+        let kept: HashSet<&str> = new.iter().map(|e| e.path.as_str()).collect();
+        for i in (0..self.rows.len()).rev() {
+            let path = &self.rows[i].path;
+            if !kept.contains(path.as_str()) && Path::new(path).symlink_metadata().is_err() {
+                unsafe { self.as_mut().begin_remove_rows(&none, i as i32, i as i32) };
+                self.as_mut().rust_mut().rows.remove(i);
+                unsafe { self.as_mut().end_remove_rows() };
+            }
+        }
+        let added = missing(&self.rows, new);
+        if !added.is_empty() {
+            let first = self.rows.len();
+            unsafe { self.as_mut().begin_insert_rows(&none, first as i32, (first + added.len() - 1) as i32) };
+            self.as_mut().rust_mut().rows.extend(added);
+            unsafe { self.as_mut().end_insert_rows() };
+        }
     }
 
     // Same folder re-read: only the rows added, removed or modified move, the view keeps its position
@@ -1351,6 +1410,13 @@ impl FolderModel {
             (&e.path, e.size, e.mtime, e.is_dir)
         }
         let new = self.filtered();
+        if self.held && !self.filter.to_string().trim().is_empty() {
+            self.as_mut().keep_and_append(new);
+            self.as_mut().set_status();
+            self.as_mut().changed();
+            self.as_mut().queue_thumbs();
+            return;
+        }
         let new_keys: HashSet<Key> = new.iter().map(key).collect();
         let changes = {
             let old_keys: HashSet<Key> = self.rows.iter().map(key).collect();
@@ -1426,34 +1492,60 @@ impl FolderModel {
         if self.dir.is_empty() || !self.results.is_empty() {
             return;
         }
-        let serial = INDEX_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-        let (dir, hidden) = (PathBuf::from(&self.dir), self.show_hidden);
         {
             let mut r = self.as_mut().rust_mut();
             r.index = Some(Vec::new());
             r.indexing = true;
+            r.next_refresh = None;
         }
+        self.walk_index(true);
+    }
+
+    // The folder changed during a search: the index is read again aside, and replaces the one in use once
+    // complete (emptying it would empty the results). A walk in progress is left to finish.
+    fn update_index(self: Pin<&mut Self>) {
+        if self.index.is_none() {
+            self.start_index();
+        } else if !self.indexing {
+            self.walk_index(false);
+        }
+    }
+
+    // live: the batches go into the index in use and show as they come; otherwise all at once at the end
+    fn walk_index(self: Pin<&mut Self>, live: bool) {
+        let serial = INDEX_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        let (dir, hidden) = (PathBuf::from(&self.dir), self.show_hidden);
         let qt = self.qt_thread();
         std::thread::spawn(move || {
+            let mut aside = Vec::new();
             fs::walk(&dir, hidden, 300_000, |batch| {
                 if INDEX_GEN.load(Ordering::SeqCst) != serial {
                     return false;
+                }
+                if !live {
+                    aside.extend(batch);
+                    return true;
                 }
                 let _ = qt.queue(move |mut m| {
                     if INDEX_GEN.load(Ordering::SeqCst) == serial {
                         if let Some(i) = m.as_mut().rust_mut().index.as_mut() {
                             i.extend(batch);
                         }
-                        m.as_mut().rebuild();
-                        m.as_mut().changed();
+                        if m.next_refresh.is_none_or(|t| Instant::now() >= t) {
+                            m.as_mut().refresh_results();
+                        }
                     }
                 });
                 true
             });
             let _ = qt.queue(move |mut m| {
                 if INDEX_GEN.load(Ordering::SeqCst) == serial {
+                    if !live {
+                        m.as_mut().rust_mut().index = Some(aside);
+                    }
                     m.as_mut().rust_mut().indexing = false;
-                    m.as_mut().changed();
+                    // The last batches, which may have come during a pause
+                    m.as_mut().refresh_results();
                     m.as_mut().index_ready();
                 }
             });
@@ -1488,7 +1580,7 @@ impl FolderModel {
                 if self.filter.is_empty() {
                     self.as_mut().drop_index();
                 } else {
-                    self.as_mut().start_index();
+                    self.as_mut().update_index();
                 }
                 self.as_mut().apply();
                 true
@@ -1526,7 +1618,7 @@ impl FolderModel {
                             if m.filter.is_empty() {
                                 m.as_mut().drop_index();
                             } else {
-                                m.as_mut().start_index();
+                                m.as_mut().update_index();
                             }
                             m.as_mut().apply();
                         }
@@ -3850,6 +3942,14 @@ impl Fili {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn results_found_later_are_the_only_ones_added() {
+        let e = |p: &str| fs::Entry { name: p.into(), path: p.into(), is_dir: false, size: 0, mtime: 0, exec: false, created: 0, mode: 0, uid: 0, kind: String::new() };
+        // /new ranks before the rows shown: it is still the only one to add, after them
+        let added = missing(&[e("/a"), e("/b")], vec![e("/new"), e("/b"), e("/a")]);
+        assert_eq!(added.iter().map(|x| x.path.as_str()).collect::<Vec<_>>(), ["/new"]);
+    }
 
     #[test]
     fn favorites_follow_the_saved_order() {
