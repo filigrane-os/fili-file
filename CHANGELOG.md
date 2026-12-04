@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.2
+
+- Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).
+
 ## 1.25.1
 
 - Search: the results can be used while the search is still going. The list no longer starts again from the top at every
