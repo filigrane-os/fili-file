@@ -120,6 +120,15 @@
 # warning = "#d2bf92"
 # danger = "#c98f93"
 # success = "#a3bfa8"
+# secondary = "blue"             # second colour; a role may name a hue
+# info = "blue"
+# red = "#c98f93"
+# orange = "#d4a27f"
+# yellow = "#d2bf92"
+# green = "#a3bfa8"
+# cyan = "#95c0c6"
+# blue = "#9dbbd6"
+# magenta = "#b3a8c9"
 # accent = "#9dbbd6"            # fixed accent; unset = follows `fili-theme accent`
 # accent_bright = "#b9d0e4"
 
@@ -137,5 +146,14 @@
 # warning = "#80662b"
 # danger = "#9a4f55"
 # success = "#4a7354"
+# secondary = "blue"             # second colour; a role may name a hue
+# info = "blue"
+# red = "#9a4f55"
+# orange = "#8f5530"
+# yellow = "#80662b"
+# green = "#4a7354"
+# cyan = "#3d6f75"
+# blue = "#3f5a78"
+# magenta = "#6b5b8a"
 # accent = "#3f5a78"
 # accent_bright = "#2f4a66"
