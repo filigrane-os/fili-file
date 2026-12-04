@@ -44,6 +44,19 @@ Rectangle {
     // Selected rows: path -> true. anchor: starting row of range selections.
     property var selected: ({})
     property int anchor: 0
+    // Search results the user points at, scrolls or selects stop being reordered while the search goes on
+    onSelectedChanged: if (Object.keys(selected).length > 0) folder.hold()
+    HoverHandler {
+        // A pointer that moves, not one left there while typing
+        property point last: Qt.point(-1, -1)
+        onHoveredChanged: last = Qt.point(-1, -1)
+        onPointChanged: {
+            const p = point.position;
+            if (hovered && last.x >= 0 && (p.x !== last.x || p.y !== last.y))
+                view.folder.hold();
+            last = p;
+        }
+    }
     // Row being renamed (-1: none)
     // PDF thumbnails ready since the folder was opened: path -> true
     property var ready: ({})
@@ -434,6 +447,7 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         reuseItems: true
         KineticScroll {}
+        onContentYChanged: if (contentY > originY + 1) view.folder.hold()
         // A taller viewport (the window left a column, was resized): back to the top when everything fits, else back in bounds
         onHeightChanged: {
             if (contentHeight <= height)
@@ -494,6 +508,7 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         reuseItems: true
         KineticScroll {}
+        onContentYChanged: if (contentY > originY + 1) view.folder.hold()
         // A taller viewport (the window left a column, was resized): back to the top when everything fits, else back in bounds
         onHeightChanged: {
             if (contentHeight <= height)

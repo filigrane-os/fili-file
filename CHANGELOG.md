@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.25.1
+
+- Search: the results can be used while the search is still going. The list no longer starts again from the top at every
+  batch of the index: once pointed at, scrolled or selected, the rows stay where they are and what is found next goes to the
+  end. A file changing in the folder no longer empties the results.
+
 ## 1.25.0
 
 - New File (Ctrl+Alt+N), in the context menu and the menu bar: an empty file in the folder shown, renamed in place at once, so
