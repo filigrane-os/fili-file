@@ -481,10 +481,11 @@ Rectangle {
         visible: view.tiles
         anchors { top: parent.top; topMargin: FiliTheme.space2; left: parent.left; right: parent.right; bottom: parent.bottom }
         clip: true
-        cellWidth: 104
+        // As many columns of at least 104 px as fit, sharing the leftover width so that none piles up on the right
+        readonly property int columns: Math.max(1, Math.floor((width - 2 * FiliTheme.space4) / 104))
+        cellWidth: Math.floor((width - 2 * FiliTheme.space4) / columns)
         cellHeight: 120
-        readonly property int columns: Math.max(1, Math.floor((width - 2 * FiliTheme.space4) / cellWidth))
-        // Grid aligned to the left (the GridView lays the cells out from the content margin)
+        // The GridView lays the cells out from the content margin
         leftMargin: FiliTheme.space4
         rightMargin: FiliTheme.space4
         model: view.folder
