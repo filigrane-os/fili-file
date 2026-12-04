@@ -245,6 +245,13 @@ pub fn new_folder(dir: &Path) -> io::Result<PathBuf> {
     Ok(p)
 }
 
+// An empty file under a free name, never over an existing one; the user then types the name they want
+pub fn new_file(dir: &Path) -> io::Result<PathBuf> {
+    let p = unique(dir, tr("untitled file"), "", false);
+    fs::File::create_new(&p)?;
+    Ok(p)
+}
+
 // --- Trash (freedesktop.org Trash 1.0 specification) ---
 
 pub struct Trashed {

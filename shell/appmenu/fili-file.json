@@ -18,6 +18,7 @@
         { "label": "New Tab", "keys": "Ctrl+T", "exec": "fili-file ctl --pid %pid action new-tab" },
         { "label": "Move Tab to New Window", "exec": "fili-file ctl --pid %pid action detach-tab" },
         { "label": "New Folder", "keys": "Ctrl+Shift+N", "exec": "fili-file ctl --pid %pid action new-folder" },
+        { "label": "New File", "keys": "Ctrl+Alt+N", "exec": "fili-file ctl --pid %pid action new-file" },
         { "label": "Open", "exec": "fili-file ctl --pid %pid action open" },
         { "label": "Get Info", "keys": "Ctrl+I", "exec": "fili-file ctl --pid %pid action info" },
         { "label": "Quick Look", "keys": "Space", "exec": "fili-file ctl --pid %pid action quick-look" },
