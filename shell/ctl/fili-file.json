@@ -96,6 +96,11 @@
       "args": "[NAME]"
     },
     {
+      "name": "new-file",
+      "label": "New File",
+      "keys": "Ctrl+Alt+N"
+    },
+    {
       "name": "open",
       "label": "Open"
     },

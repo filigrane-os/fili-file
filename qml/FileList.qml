@@ -662,6 +662,7 @@ Rectangle {
                 border.color: FiliTheme.accentColor
                 TextInput {
                     id: input
+                    objectName: "renameInput"
                     anchors { fill: parent; leftMargin: 4; rightMargin: 4 }
                     verticalAlignment: TextInput.AlignVCenter
                     clip: true
@@ -760,9 +761,10 @@ Rectangle {
                     Fili.keyNav = false;
                     if (view.renaming >= 0) {
                         // Validate the rename first: the row can change place (sorting), the click is redone by name
-                        const name = row.name, mods = e.modifiers;
-                        view.endRename();
-                        Qt.callLater(() => view.clickNamed(name, mods));
+                        // The rename can destroy this row: nothing deferred may look anything up from here (view is read now)
+                        const list = view, name = row.name, mods = e.modifiers;
+                        list.endRename();
+                        Qt.callLater(list.clickNamed, name, mods);
                         return;
                     }
                     collapse = false;

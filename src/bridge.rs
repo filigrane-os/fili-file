@@ -176,6 +176,9 @@ pub mod qobject {
         #[cxx_name = "newFolder"]
         fn new_folder(self: Pin<&mut FolderModel>) -> i32;
         #[qinvokable]
+        #[cxx_name = "newFile"]
+        fn new_file(self: Pin<&mut FolderModel>) -> i32;
+        #[qinvokable]
         fn undo(self: Pin<&mut FolderModel>);
         // Applications to open this file, as JSON: [{id, name}] (the preferred one first)
         #[qinvokable]
@@ -2731,7 +2734,16 @@ impl FolderModel {
         }
     }
 
-    pub fn new_folder(mut self: Pin<&mut Self>) -> i32 {
+    pub fn new_folder(self: Pin<&mut Self>) -> i32 {
+        self.create(ops::new_folder, |dir, e| i18n::trf("Cannot create a folder in “%1”: %2", &[&dir, &e]))
+    }
+
+    pub fn new_file(self: Pin<&mut Self>) -> i32 {
+        self.create(ops::new_file, |dir, e| i18n::trf("Cannot create a file in “%1”: %2", &[&dir, &e]))
+    }
+
+    // A new item in the folder shown, under a default name; its row, or -1
+    fn create(mut self: Pin<&mut Self>, make: fn(&Path) -> std::io::Result<PathBuf>, failure: fn(String, String) -> String) -> i32 {
         self.as_mut().rust_mut().error = QString::default();
         if !self.results.is_empty() {
             self.as_mut().fail(i18n::tr("Close the results first").into());
@@ -2741,7 +2753,7 @@ impl FolderModel {
             self.as_mut().fail(i18n::tr("Nothing can be created in the Trash").into());
             return -1;
         }
-        match ops::new_folder(Path::new(&self.dir)) {
+        match make(Path::new(&self.dir)) {
             Ok(p) => {
                 self.as_mut().push_undo(Undo::Created(vec![p.clone()]));
                 let name = base(&p.to_string_lossy());
@@ -2749,7 +2761,7 @@ impl FolderModel {
             }
             Err(e) => {
                 let dir = base(&self.dir);
-                self.as_mut().fail(i18n::trf("Cannot create a folder in “%1”: %2", &[&dir, &fs::error(&e)]));
+                self.as_mut().fail(failure(dir, fs::error(&e).to_string()));
                 -1
             }
         }

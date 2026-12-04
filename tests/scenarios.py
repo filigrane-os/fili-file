@@ -449,6 +449,21 @@ def _():
     eq(app.state()["selection"], [str(d / "projects")])
 
 
+@test("new file by argument or under a free default name; never over an existing one")
+def _():
+    d = make("newfile", {"keep.py": "code"})
+    app.ok("goto", str(d))
+    app.ok("action", "new-file", "main.rs")
+    eq((d / "main.rs").read_text(), "")
+    eq(app.state()["selection"], [str(d / "main.rs")])
+    app.fails("action", "new-file", "keep.py", containing="")
+    eq((d / "keep.py").read_text(), "code", "the existing file is untouched")
+    app.ok("goto", str(make("newfile-default", {"untitled file": "mine"})))
+    app.ok("action", "new-file")
+    eq((DATA / "newfile-default" / "untitled file").read_text(), "mine")
+    eq(names(DATA / "newfile-default"), ["untitled file", "untitled file 2"])
+
+
 @test("trash then undo; emptying the trash asks for confirmation")
 def _():
     d = make("trash", {"a.txt": "alpha", "b.txt": ""})

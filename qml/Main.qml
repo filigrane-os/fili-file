@@ -1,6 +1,6 @@
 // Window of fili-file: toolbar (back, forward, path), sidebar, list, status bar.
 // Shortcuts: Alt+Left / Alt+Right history, Alt+Up parent, Ctrl+L path (fzf-like suggestions: Up/Down, Tab, Enter), Ctrl+F or / recursive fuzzy search, Ctrl+H hidden files, Ctrl+Shift+P preview panel, F5 reload,
-// Ctrl+C / Ctrl+X / Ctrl+V copy, cut, paste, F2 rename, Ctrl+Shift+N new folder, Delete trash,
+// Ctrl+C / Ctrl+X / Ctrl+V copy, cut, paste, F2 rename, Ctrl+Shift+N new folder, Ctrl+Alt+N new file, Delete trash,
 // Ctrl+Z undo, Ctrl+A select all, Esc cancels the copy in progress,
 // Ctrl+1 / Ctrl+2 list / grid view, Ctrl+Shift+Delete empties the trash, Ctrl+W or Ctrl+Q close; back/forward mouse buttons.
 // Picker mode (fili-file --pick, started by the FileChooser portal): confirmation bar at the bottom (name when
@@ -292,6 +292,7 @@ ApplicationWindow {
     // Commands of the menu bar (exposed to the global menu of the fili-bar through AT-SPI); each shortcut lives here, once
     readonly property bool canAct: !win.typing && !win.picking && !win.nearby && !win.usage
     Action { id: aNewFolder; text: Fili.tr("New Folder"); shortcut: "Ctrl+Shift+N"; enabled: win.canAct && !folder.inTrash; onTriggered: win.newFolder() }
+    Action { id: aNewFile; text: Fili.tr("New File"); shortcut: "Ctrl+Alt+N"; enabled: win.canAct && !folder.inTrash; onTriggered: win.newFile() }
     Action { id: aOpen; text: Fili.tr("Open"); enabled: win.canAct && win.selCount === 1; onTriggered: win.show(folder.activate(files.currentIndex)) }
     // Space: quick look (quicklook script; started again on the same file, it closes). Disabled while typing the
     // beginning of a name on the keyboard ("my file"): the space is then a letter.
@@ -361,7 +362,7 @@ ApplicationWindow {
     // `fili-file ctl action NAME`: the fili-bar shows these commands in its menu (dotfiles/config/filigrane/appmenu/fili-file.json,
     // test tests/fili-shell/check-fili-file-menu.py: same names, same shortcuts). A greyed out command does nothing.
     readonly property var menuActions: ({
-        "new-folder": aNewFolder, "open": aOpen, "info": aInfo, "quick-look": aQuickLook, "share": aShare, "nearby": aNearby, "trash": aTrash, "put-back": aPutBack, "empty-trash": aEmpty, "close": aClose, "new-tab": aNewTab, "detach-tab": aDetachTab, "next-tab": aNextTab, "prev-tab": aPrevTab, "about": aAbout,
+        "new-folder": aNewFolder, "new-file": aNewFile, "open": aOpen, "info": aInfo, "quick-look": aQuickLook, "share": aShare, "nearby": aNearby, "trash": aTrash, "put-back": aPutBack, "empty-trash": aEmpty, "close": aClose, "new-tab": aNewTab, "detach-tab": aDetachTab, "next-tab": aNextTab, "prev-tab": aPrevTab, "about": aAbout,
         "undo": aUndo, "cut": aCut, "copy": aCopy, "paste": aPaste, "duplicate": aDuplicate, "compress": aCompress, "extract": aExtract, "rename": aRename, "bulk-rename": aBulk,
         "select-all": aSelectAll, "invert-selection": aInvert, "select-matching": aMatch, "select-same-kind": aSameKind, "terminal": aTerminal, "view-list": aList, "view-icons": aGrid, "toggle-hidden": aHidden, "toggle-preview": aPreview, "toggle-header": aHeader, "toggle-sidebar": aSidebar, "toggle-footer": aFooter, "debug": aDebug, "toggle-window-buttons": aWindowButtons, "window-actions": aWindowPanel, "copy-path": aCopyPath, "copy-name": aCopyName, "copy-stem": aCopyStem, "copy-parent": aCopyParent,
         "reload": aRefresh, "back": aBack, "forward": aForward, "up": aUp, "move-favorite-up": aFavUp, "move-favorite-down": aFavDown, "path": aPath, "connect-server": aConnect, "search": aSearch, "disk-usage": aDiskUsage
@@ -489,7 +490,7 @@ ApplicationWindow {
     }
     // Triggers a menu command; returns {ok} or {ok:false, error} (unknown, disabled). With an argument
     // (ctl action NAME ARG), the commands with a dialog skip it: rename NAME, select-matching PATTERN, compress NAME[.zip|.7z|
-    // .tar.gz|.tar.xz|.tar.zst], extract PASSWORD, new-folder NAME, search TEXT, path PATH
+    // .tar.gz|.tar.xz|.tar.zst], extract PASSWORD, new-folder NAME, new-file NAME, search TEXT, path PATH
     function runAction(name, arg) {
         const a = menuActions[name];
         if (!a)
@@ -513,8 +514,9 @@ ApplicationWindow {
             files.select(r);
             return { ok: true };
         }
-        case "new-folder": {
-            const row = folder.newFolder();
+        case "new-folder":
+        case "new-file": {
+            const row = name === "new-file" ? folder.newFile() : folder.newFolder();
             if (row < 0)
                 return failed();
             const r = folder.rename(folder.pathAt(row), arg);
@@ -821,7 +823,13 @@ ApplicationWindow {
         win.show(row);
     }
     function newFolder() {
-        const row = folder.newFolder();
+        renameCreated(folder.newFolder());
+    }
+    // An empty file: the name typed, extension included, says what it is
+    function newFile() {
+        renameCreated(folder.newFile());
+    }
+    function renameCreated(row) {
         if (row >= 0) {
             files.select(row);
             files.startRename();
@@ -916,6 +924,7 @@ ApplicationWindow {
         if (!trash) {
             list.push({ separator: true });
             list.push({ id: "newfolder", label: Fili.tr("New Folder"), hint: "Ctrl+Shift+N" });
+            list.push({ id: "newfile", label: Fili.tr("New File"), hint: "Ctrl+Alt+N" });
         } else {
             list.push({ separator: true });
             list.push({ id: "empty", label: Fili.tr("Empty Trash") });
@@ -1018,6 +1027,8 @@ ApplicationWindow {
             aShare.trigger();
         else if (id === "newfolder")
             win.newFolder();
+        else if (id === "newfile")
+            win.newFile();
         else if (id === "empty")
             win.askEmpty();
         files.focusList();

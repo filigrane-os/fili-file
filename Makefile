@@ -39,6 +39,7 @@ check: build test
 	tests/run.sh
 	tests/archive.sh
 	tests/sidebar-drag.sh
+	tests/rename-click.sh
 
 install: build install-data
 	install -Dm755 $(TARGET_DIR)/release/fili-file $(DESTDIR)$(BINDIR)/fili-file

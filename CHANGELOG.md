@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.25.0
+
+- New File (Ctrl+Alt+N), in the context menu and the menu bar: an empty file in the folder shown, renamed in place at once, so
+  that the name typed, extension included, says what it is. `fili-file ctl action new-file [NAME]`.
+- Rename: a click elsewhere that validates a name no longer raises "ReferenceError: view is not defined" when the row is gone
+  by the time the click is redone.
+
 ## 1.24.0
 
 - Named themes (`fili-theme use`, Settings > Appearance) now apply to Casier: the theme is read by the shared reader of the fili-ui kit.
