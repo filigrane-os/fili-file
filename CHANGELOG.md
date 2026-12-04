@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.1
+
+- Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).
+
 ## 1.25.0
 
 - New File (Ctrl+Alt+N), in the context menu and the menu bar: an empty file in the folder shown, renamed in place at once, so
