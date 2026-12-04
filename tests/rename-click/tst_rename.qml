@@ -52,6 +52,16 @@ Item {
             compare(files.renaming, -1);
             compare(folder.pathAt(2), "/d/z");
         }
+        // Search results in use are held in place (FolderModel.hold): by a selection, or a pointer that moves
+        function test_selection_and_pointer_hold_the_results() {
+            mouseMove(files, 5, files.height - 5);
+            folder.held = 0;
+            mouseMove(files, 40, files.height - 40);
+            verify(folder.held > 0, "pointer moved");
+            folder.held = 0;
+            files.select(1);
+            verify(folder.held > 0, "row selected");
+        }
         function test_click_on_the_renamed_row() {
             renameThenClick(0);
             compare(Object.keys(files.selected).join(","), "/d/z");
