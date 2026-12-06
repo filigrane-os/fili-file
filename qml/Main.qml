@@ -948,6 +948,9 @@ ApplicationWindow {
             list.push({ id: "remfreq", label: Fili.tr("Remove from Recents") });
         else if (crumb && !Fili.isFavorite(path))
             list.push({ id: "addfav", label: Fili.tr("Add to Favorites") });
+        // A favorite takes the icon the user likes
+        if (!crumb && Fili.isFavorite(path))
+            list.push({ id: "favicon", label: Fili.tr("Change Icon"), children: JSON.parse(Fili.favoriteIcons()).map(i => ({ id: "favicon:" + i.id, label: i.label })) });
         list.push({ id: "copypath", label: Fili.tr("Copy Full Path") });
         // The "Trash" place of the sidebar: empty it without entering it
         if (path === Fili.trashPath() && !crumb)
@@ -982,6 +985,8 @@ ApplicationWindow {
             Fili.addFavorite(menuPath);
         else if (id === "remfav")
             Fili.removeFavorite(menuPath);
+        else if (id.startsWith("favicon:"))
+            Fili.setFavoriteIcon(menuPath, id.slice(8));
         else if (id === "remfreq")
             Fili.forgetVisit(menuPath);
         else if (id === "open")
@@ -2617,8 +2622,10 @@ ApplicationWindow {
         property var apps: []
         property int index: 0
         readonly property var matches: {
-            const q = searchApp.text.trim().toLowerCase();
-            return apps.filter(a => q === "" || a.name.toLowerCase().indexOf(q) >= 0);
+            // Ignores case and accents ("editeur" finds "Éditeur")
+            const fold = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+            const q = fold(searchApp.text.trim());
+            return apps.filter(a => q === "" || fold(a.name).indexOf(q) >= 0);
         }
         function open(file, forEdit) {
             path = file;
