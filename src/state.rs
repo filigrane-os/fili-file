@@ -20,7 +20,8 @@ fn file_in(state: &Path, name: &str) -> PathBuf {
 }
 
 pub fn file(name: &str) -> PathBuf {
-    let state = env::var("XDG_STATE_HOME").unwrap_or_else(|_| format!("{}/.local/state", env::var("HOME").unwrap_or_default()));
+    let state = env::var("XDG_STATE_HOME")
+        .unwrap_or_else(|_| format!("{}/.local/state", env::var("HOME").unwrap_or_default()));
     file_in(Path::new(&state), name)
 }
 

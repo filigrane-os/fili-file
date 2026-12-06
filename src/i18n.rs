@@ -17,16 +17,30 @@ fn lang() -> String {
     if cfg!(test) {
         return "en".into();
     }
-    let state = env::var("XDG_STATE_HOME").unwrap_or_else(|_| format!("{}/.local/state", env::var("HOME").unwrap_or_default()));
-    let choice = fs::read_to_string(format!("{state}/filigrane/locale")).map(|s| s.trim().to_string()).unwrap_or_default();
+    let state = env::var("XDG_STATE_HOME")
+        .unwrap_or_else(|_| format!("{}/.local/state", env::var("HOME").unwrap_or_default()));
+    let choice = fs::read_to_string(format!("{state}/filigrane/locale"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
     let v = env::var("FILI_LANG")
         .ok()
         .filter(|v| !v.is_empty())
         .or(Some(choice).filter(|v| !v.is_empty()))
-        .or_else(|| ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| env::var(k).ok().filter(|v| !v.is_empty())))
+        .or_else(|| {
+            ["LC_ALL", "LC_MESSAGES", "LANG"]
+                .iter()
+                .find_map(|k| env::var(k).ok().filter(|v| !v.is_empty()))
+        })
         .unwrap_or_default();
-    let l: String = v.chars().take_while(|c| !matches!(c, '_' | '.' | '@')).collect();
-    if !l.is_empty() && l.chars().all(|c| c.is_ascii_lowercase()) { l } else { "en".into() }
+    let l: String = v
+        .chars()
+        .take_while(|c| !matches!(c, '_' | '.' | '@'))
+        .collect();
+    if !l.is_empty() && l.chars().all(|c| c.is_ascii_lowercase()) {
+        l
+    } else {
+        "en".into()
+    }
 }
 
 fn catalog() -> &'static HashMap<String, String> {
@@ -35,8 +49,15 @@ fn catalog() -> &'static HashMap<String, String> {
         if lang == "en" {
             return HashMap::new();
         }
-        let external = crate::icon_theme::data_dirs().iter().find_map(|d| fs::read_to_string(d.join(format!("fili-file/i18n/{lang}.json"))).ok());
-        let text = external.or_else(|| EMBEDDED.iter().find(|(l, _)| *l == lang).map(|(_, t)| t.to_string()));
+        let external = crate::icon_theme::data_dirs()
+            .iter()
+            .find_map(|d| fs::read_to_string(d.join(format!("fili-file/i18n/{lang}.json"))).ok());
+        let text = external.or_else(|| {
+            EMBEDDED
+                .iter()
+                .find(|(l, _)| *l == lang)
+                .map(|(_, t)| t.to_string())
+        });
         text.map(|t| parse(&t)).unwrap_or_default()
     })
 }

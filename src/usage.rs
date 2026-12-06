@@ -22,7 +22,15 @@ pub enum Kind {
     Other,
 }
 
-pub const KINDS: [Kind; 7] = [Kind::Video, Kind::Picture, Kind::Audio, Kind::Document, Kind::Archive, Kind::Code, Kind::Other];
+pub const KINDS: [Kind; 7] = [
+    Kind::Video,
+    Kind::Picture,
+    Kind::Audio,
+    Kind::Document,
+    Kind::Archive,
+    Kind::Code,
+    Kind::Other,
+];
 
 impl Kind {
     pub fn name(self) -> &'static str {
@@ -43,19 +51,28 @@ impl Kind {
 
 /// Kind of a file from its name (extension)
 pub fn kind_of(name: &str) -> Kind {
-    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
     match ext.as_str() {
-        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "wmv" | "flv" | "mpg" | "mpeg" | "m2ts" | "3gp" | "ogv" => Kind::Video,
-        "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "heic" | "heif" | "jxl" | "tif" | "tiff" | "bmp" | "svg" | "raw"
-        | "cr2" | "cr3" | "nef" | "arw" | "dng" | "orf" | "rw2" | "psd" | "xcf" | "kra" | "ico" => Kind::Picture,
-        "mp3" | "flac" | "ogg" | "opus" | "m4a" | "aac" | "wav" | "aiff" | "aif" | "wma" | "alac" | "ape" => Kind::Audio,
-        "pdf" | "epub" | "doc" | "docx" | "odt" | "rtf" | "txt" | "md" | "xls" | "xlsx" | "ods" | "csv" | "ppt" | "pptx"
-        | "odp" | "djvu" | "cbz" | "cbr" | "pages" | "numbers" | "key" | "tex" => Kind::Document,
-        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "txz" | "zst" | "bz2" | "lz" | "lzma" | "iso" | "img" | "dmg"
-        | "xbps" | "deb" | "rpm" | "appimage" | "qcow2" | "vdi" | "vmdk" => Kind::Archive,
-        "rs" | "c" | "h" | "cpp" | "hpp" | "cc" | "py" | "js" | "mjs" | "ts" | "tsx" | "jsx" | "go" | "rb" | "java" | "kt"
-        | "swift" | "qml" | "sh" | "zsh" | "lua" | "toml" | "json" | "yaml" | "yml" | "html" | "css" | "scss" | "sql"
-        | "php" | "ex" | "exs" | "erl" | "hs" | "ml" | "zig" | "nim" | "dart" | "vue" | "svelte" | "o" | "a" | "so"
+        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "wmv" | "flv" | "mpg" | "mpeg"
+        | "m2ts" | "3gp" | "ogv" => Kind::Video,
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "heic" | "heif" | "jxl" | "tif"
+        | "tiff" | "bmp" | "svg" | "raw" | "cr2" | "cr3" | "nef" | "arw" | "dng" | "orf"
+        | "rw2" | "psd" | "xcf" | "kra" | "ico" => Kind::Picture,
+        "mp3" | "flac" | "ogg" | "opus" | "m4a" | "aac" | "wav" | "aiff" | "aif" | "wma"
+        | "alac" | "ape" => Kind::Audio,
+        "pdf" | "epub" | "doc" | "docx" | "odt" | "rtf" | "txt" | "md" | "xls" | "xlsx" | "ods"
+        | "csv" | "ppt" | "pptx" | "odp" | "djvu" | "cbz" | "cbr" | "pages" | "numbers" | "key"
+        | "tex" => Kind::Document,
+        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "txz" | "zst" | "bz2" | "lz"
+        | "lzma" | "iso" | "img" | "dmg" | "xbps" | "deb" | "rpm" | "appimage" | "qcow2"
+        | "vdi" | "vmdk" => Kind::Archive,
+        "rs" | "c" | "h" | "cpp" | "hpp" | "cc" | "py" | "js" | "mjs" | "ts" | "tsx" | "jsx"
+        | "go" | "rb" | "java" | "kt" | "swift" | "qml" | "sh" | "zsh" | "lua" | "toml"
+        | "json" | "yaml" | "yml" | "html" | "css" | "scss" | "sql" | "php" | "ex" | "exs"
+        | "erl" | "hs" | "ml" | "zig" | "nim" | "dart" | "vue" | "svelte" | "o" | "a" | "so"
         | "rlib" | "rmeta" | "pyc" | "class" | "jar" | "wasm" => Kind::Code,
         _ => Kind::Other,
     }
@@ -65,16 +82,20 @@ pub fn kind_of(name: &str) -> Kind {
 /// by their name and, for the ambiguous ones, by what lies next to them or inside
 pub fn regenerable(dir: &Path, name: &str) -> bool {
     match name {
-        ".cache" | "node_modules" | "__pycache__" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".tox" | ".gradle"
-        | ".next" | ".nuxt" | ".parcel-cache" | ".turbo" | ".zig-cache" | "zig-cache" | ".svelte-kit" | ".angular" => true,
+        ".cache" | "node_modules" | "__pycache__" | ".pytest_cache" | ".mypy_cache"
+        | ".ruff_cache" | ".tox" | ".gradle" | ".next" | ".nuxt" | ".parcel-cache" | ".turbo"
+        | ".zig-cache" | "zig-cache" | ".svelte-kit" | ".angular" => true,
         // Rust: target/ next to a Cargo.toml
         "target" => dir.parent().is_some_and(|p| p.join("Cargo.toml").is_file()),
         // Python virtual environment
         ".venv" | "venv" | "env" => dir.join("pyvenv.cfg").is_file(),
         // Thumbnails and caches of the desktop, browsers' caches
-        "thumbnails" | "Cache" | "Code Cache" | "GPUCache" | "ShaderCache" | "GrShaderCache" | "CacheStorage" => {
-            dir.parent().is_some_and(|p| p.ends_with(".cache") || p.components().any(|c| c.as_os_str() == ".cache" || c.as_os_str() == ".config"))
-        }
+        "thumbnails" | "Cache" | "Code Cache" | "GPUCache" | "ShaderCache" | "GrShaderCache"
+        | "CacheStorage" => dir.parent().is_some_and(|p| {
+            p.ends_with(".cache")
+                || p.components()
+                    .any(|c| c.as_os_str() == ".cache" || c.as_os_str() == ".config")
+        }),
         _ => false,
     }
 }
@@ -159,16 +180,34 @@ fn file_node(name: String, meta: &fs::Metadata, ctx: &Ctx) -> Option<Node> {
     ctx.progress.bytes.fetch_add(size, Relaxed);
     let mut kinds = [0; 7];
     kinds[kind_of(&name).index()] = size;
-    Some(Node { name, size, files: 1, dir: false, regen: false, kinds, children: Vec::new() })
+    Some(Node {
+        name,
+        size,
+        files: 1,
+        dir: false,
+        regen: false,
+        kinds,
+        children: Vec::new(),
+    })
 }
 
 fn scan_dir(path: &Path, name: String, ctx: &Ctx) -> Node {
     let regen = regenerable(path, &name);
-    let mut node = Node { name, size: 0, files: 0, dir: true, regen, kinds: [0; 7], children: Vec::new() };
+    let mut node = Node {
+        name,
+        size: 0,
+        files: 0,
+        dir: true,
+        regen,
+        kinds: [0; 7],
+        children: Vec::new(),
+    };
     if let Ok(meta) = fs::symlink_metadata(path) {
         node.size = meta.blocks() * 512;
     }
-    let Ok(rd) = fs::read_dir(path) else { return node };
+    let Ok(rd) = fs::read_dir(path) else {
+        return node;
+    };
     for e in rd.flatten() {
         if ctx.progress.stop.load(Relaxed) {
             break;
@@ -206,11 +245,28 @@ fn add(parent: &mut Node, child: Node) {
 /// Scans root; the first level is shared between a few threads (one subtree each), the rest is walked by the thread
 /// that owns the subtree. Children are sorted biggest first.
 pub fn scan(root: &Path, progress: &Progress) -> Node {
-    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "/".into());
     let dev = fs::metadata(root).map(|m| m.dev()).unwrap_or(0);
-    let ctx = Ctx { dev, seen: Mutex::new(HashSet::new()), progress };
-    let mut node = Node { name, size: 0, files: 0, dir: true, regen: false, kinds: [0; 7], children: Vec::new() };
-    let entries: Vec<fs::DirEntry> = fs::read_dir(root).map(|rd| rd.flatten().collect()).unwrap_or_default();
+    let ctx = Ctx {
+        dev,
+        seen: Mutex::new(HashSet::new()),
+        progress,
+    };
+    let mut node = Node {
+        name,
+        size: 0,
+        files: 0,
+        dir: true,
+        regen: false,
+        kinds: [0; 7],
+        children: Vec::new(),
+    };
+    let entries: Vec<fs::DirEntry> = fs::read_dir(root)
+        .map(|rd| rd.flatten().collect())
+        .unwrap_or_default();
     let next = AtomicUsize::new(0);
     let results = Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 6));
@@ -250,7 +306,8 @@ pub fn scan(root: &Path, progress: &Progress) -> Node {
 }
 
 fn sort(n: &mut Node) {
-    n.children.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+    n.children
+        .sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
     for c in &mut n.children {
         sort(c);
     }
@@ -270,7 +327,15 @@ pub fn squarify(sizes: &[f64], area: Rect) -> Vec<Rect> {
     let mut out = Vec::with_capacity(sizes.len());
     let total: f64 = sizes.iter().sum();
     if total <= 0.0 || area.w <= 0.0 || area.h <= 0.0 {
-        return sizes.iter().map(|_| Rect { x: area.x, y: area.y, w: 0.0, h: 0.0 }).collect();
+        return sizes
+            .iter()
+            .map(|_| Rect {
+                x: area.x,
+                y: area.y,
+                w: 0.0,
+                h: 0.0,
+            })
+            .collect();
     }
     // Areas in pixels
     let scale = area.w * area.h / total;
@@ -283,7 +348,9 @@ pub fn squarify(sizes: &[f64], area: Rect) -> Vec<Rect> {
         let mut j = i + 1;
         let worst = |row: &[f64]| -> f64 {
             let sum: f64 = row.iter().sum();
-            let (mx, mn) = row.iter().fold((0.0f64, f64::MAX), |(a, b), &r| (a.max(r), b.min(r)));
+            let (mx, mn) = row
+                .iter()
+                .fold((0.0f64, f64::MAX), |(a, b), &r| (a.max(r), b.min(r)));
             if sum <= 0.0 || mn <= 0.0 {
                 return f64::MAX;
             }
@@ -304,7 +371,12 @@ pub fn squarify(sizes: &[f64], area: Rect) -> Vec<Rect> {
                 out.push(Rect { x: free.x, y, w, h });
                 y += h;
             }
-            free = Rect { x: free.x + w, y: free.y, w: (free.w - w).max(0.0), h: free.h };
+            free = Rect {
+                x: free.x + w,
+                y: free.y,
+                w: (free.w - w).max(0.0),
+                h: free.h,
+            };
         } else {
             let h = if free.w > 0.0 { sum / free.w } else { 0.0 };
             let mut x = free.x;
@@ -313,7 +385,12 @@ pub fn squarify(sizes: &[f64], area: Rect) -> Vec<Rect> {
                 out.push(Rect { x, y: free.y, w, h });
                 x += w;
             }
-            free = Rect { x: free.x, y: free.y + h, w: free.w, h: (free.h - h).max(0.0) };
+            free = Rect {
+                x: free.x,
+                y: free.y + h,
+                w: free.w,
+                h: (free.h - h).max(0.0),
+            };
         }
         i = j;
     }
@@ -336,11 +413,30 @@ fn esc(s: &str) -> String {
 /// The items of one level as JSON, laid out in w x h: the biggest ones (at most `max`, and none under 0.1 % of the
 /// level), the rest gathered in one "smaller items" tile. Each item: name, path (relative to the scan root), size,
 /// size text, files, dir, regen, kind, x, y, w, h.
-pub fn level_json(root: &Node, rel: &str, w: f64, h: f64, max: usize, size_text: impl Fn(u64) -> String) -> String {
-    let Some(node) = root.find(rel) else { return "[]".into() };
+pub fn level_json(
+    root: &Node,
+    rel: &str,
+    w: f64,
+    h: f64,
+    max: usize,
+    size_text: impl Fn(u64) -> String,
+) -> String {
+    let Some(node) = root.find(rel) else {
+        return "[]".into();
+    };
     let floor = node.size / 1000;
-    let mut shown: Vec<&Node> = node.children.iter().filter(|c| c.size > 0 && c.size >= floor).take(max).collect();
-    let rest: Vec<&Node> = node.children.iter().filter(|c| c.size > 0).skip(shown.len()).collect();
+    let mut shown: Vec<&Node> = node
+        .children
+        .iter()
+        .filter(|c| c.size > 0 && c.size >= floor)
+        .take(max)
+        .collect();
+    let rest: Vec<&Node> = node
+        .children
+        .iter()
+        .filter(|c| c.size > 0)
+        .skip(shown.len())
+        .collect();
     let rest_size: u64 = rest.iter().map(|c| c.size).sum();
     if shown.is_empty() && rest.is_empty() {
         return "[]".into();
@@ -350,12 +446,24 @@ pub fn level_json(root: &Node, rel: &str, w: f64, h: f64, max: usize, size_text:
         sizes.push(rest_size as f64);
     }
     // The smaller items tile sits in the order of its size
-    let rects = squarify(&sizes, Rect { x: 0.0, y: 0.0, w, h });
+    let rects = squarify(
+        &sizes,
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+        },
+    );
     let base = rel.trim_matches('/');
     let mut out = String::from("[");
     for (i, c) in shown.drain(..).enumerate() {
         let r = rects[i];
-        let path = if base.is_empty() { c.name.clone() } else { format!("{base}/{}", c.name) };
+        let path = if base.is_empty() {
+            c.name.clone()
+        } else {
+            format!("{base}/{}", c.name)
+        };
         if i > 0 {
             out.push(',');
         }
@@ -412,7 +520,15 @@ mod tests {
     fn leaf(name: &str, size: u64) -> Node {
         let mut kinds = [0; 7];
         kinds[kind_of(name).index()] = size;
-        Node { name: name.into(), size, files: 1, dir: false, regen: false, kinds, children: vec![] }
+        Node {
+            name: name.into(),
+            size,
+            files: 1,
+            dir: false,
+            regen: false,
+            kinds,
+            children: vec![],
+        }
     }
 
     #[test]
@@ -427,7 +543,12 @@ mod tests {
     #[test]
     fn squarify_fills_the_area_without_overlap() {
         let sizes = [6.0, 6.0, 4.0, 3.0, 2.0, 2.0, 1.0];
-        let area = Rect { x: 0.0, y: 0.0, w: 600.0, h: 400.0 };
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 600.0,
+            h: 400.0,
+        };
         let r = squarify(&sizes, area);
         assert_eq!(r.len(), sizes.len());
         let total: f64 = r.iter().map(|r| r.w * r.h).sum();
@@ -479,15 +600,36 @@ mod tests {
 
     #[test]
     fn level_gathers_the_small_items() {
-        let mut root = Node { name: "r".into(), size: 0, files: 0, dir: true, regen: false, kinds: [0; 7], children: vec![] };
-        for (n, s) in [("big.mkv", 900_000u64), ("mid.pdf", 90_000), ("a.txt", 400), ("b.txt", 300)] {
+        let mut root = Node {
+            name: "r".into(),
+            size: 0,
+            files: 0,
+            dir: true,
+            regen: false,
+            kinds: [0; 7],
+            children: vec![],
+        };
+        for (n, s) in [
+            ("big.mkv", 900_000u64),
+            ("mid.pdf", 90_000),
+            ("a.txt", 400),
+            ("b.txt", 300),
+        ] {
             add(&mut root, leaf(n, s));
         }
         sort(&mut root);
         let j = level_json(&root, "", 100.0, 100.0, 2, |s| format!("{s} B"));
         let v: Vec<&str> = j.split("},{").collect();
         assert_eq!(v.len(), 3, "{j}");
-        assert!(j.contains("\"name\":\"big.mkv\"") && j.contains("\"kind\":\"video\"") && j.contains("\"rest\":2"), "{j}");
-        assert_eq!(level_json(&root, "nope", 10.0, 10.0, 5, |s| s.to_string()), "[]");
+        assert!(
+            j.contains("\"name\":\"big.mkv\"")
+                && j.contains("\"kind\":\"video\"")
+                && j.contains("\"rest\":2"),
+            "{j}"
+        );
+        assert_eq!(
+            level_json(&root, "nope", 10.0, 10.0, 5, |s| s.to_string()),
+            "[]"
+        );
     }
 }

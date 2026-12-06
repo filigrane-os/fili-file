@@ -33,10 +33,18 @@ pub fn unique(dir: &Path, name: &str, suffix: &str, is_dir: bool) -> PathBuf {
         Some(i) if i > 0 && !is_dir => (&name[..i], &name[i..]),
         _ => (name, ""),
     };
-    let tag = if suffix.is_empty() { String::new() } else { format!(" {suffix}") };
+    let tag = if suffix.is_empty() {
+        String::new()
+    } else {
+        format!(" {suffix}")
+    };
     let mut n = 1;
     loop {
-        let num = if n == 1 { String::new() } else { format!(" {n}") };
+        let num = if n == 1 {
+            String::new()
+        } else {
+            format!(" {n}")
+        };
         let p = dir.join(format!("{stem}{tag}{num}{ext}"));
         if !exists(&p) {
             return p;
@@ -46,7 +54,9 @@ pub fn unique(dir: &Path, name: &str, suffix: &str, is_dir: bool) -> PathBuf {
 }
 
 pub fn tree_size(p: &Path) -> u64 {
-    let Ok(m) = fs::symlink_metadata(p) else { return 0 };
+    let Ok(m) = fs::symlink_metadata(p) else {
+        return 0;
+    };
     if !m.is_dir() {
         return m.len();
     }
@@ -55,7 +65,10 @@ pub fn tree_size(p: &Path) -> u64 {
 
 fn copy_file(src: &Path, dst: &Path, progress: Progress) -> io::Result<()> {
     let mut from = fs::File::open(src)?;
-    let mut to = fs::OpenOptions::new().write(true).create_new(true).open(dst)?;
+    let mut to = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dst)?;
     let mut buf = vec![0u8; 1 << 20];
     loop {
         let n = from.read(&mut buf)?;
@@ -74,7 +87,14 @@ fn copy_file(src: &Path, dst: &Path, progress: Progress) -> io::Result<()> {
 // refuse chmod (ENOTSUP, EPERM), which must not fail a copy whose data is already written.
 fn keep_mode(dst: &Path, perm: fs::Permissions) -> io::Result<()> {
     match fs::set_permissions(dst, perm) {
-        Err(e) if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EPERM | libc::ENOSYS | libc::EINVAL)) => Ok(()),
+        Err(e)
+            if matches!(
+                e.raw_os_error(),
+                Some(libc::ENOTSUP | libc::EPERM | libc::ENOSYS | libc::EINVAL)
+            ) =>
+        {
+            Ok(())
+        }
         r => r,
     }
 }
@@ -100,12 +120,19 @@ pub fn copy_tree(src: &Path, dst: &Path, progress: Progress) -> io::Result<()> {
 }
 
 pub fn remove_tree(p: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(p)?.is_dir() { fs::remove_dir_all(p) } else { fs::remove_file(p) }
+    if fs::symlink_metadata(p)?.is_dir() {
+        fs::remove_dir_all(p)
+    } else {
+        fs::remove_file(p)
+    }
 }
 
 // Copy under a free name of dir; an interrupted or failed copy is removed
 pub fn copy_into(src: &Path, dir: &Path, progress: Progress) -> io::Result<PathBuf> {
-    let name = src.file_name().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?.to_string_lossy();
+    let name = src
+        .file_name()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?
+        .to_string_lossy();
     copy_to(src, unique(dir, &name, tr("copy"), src.is_dir()), progress)
 }
 
@@ -120,7 +147,10 @@ pub fn copy_to(src: &Path, dst: PathBuf, progress: Progress) -> io::Result<PathB
 
 // Moves src into dir (free name): rename, or copy then delete from another volume
 pub fn move_into(src: &Path, dir: &Path, progress: Progress) -> io::Result<PathBuf> {
-    let name = src.file_name().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?.to_string_lossy();
+    let name = src
+        .file_name()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?
+        .to_string_lossy();
     move_to(src, unique(dir, &name, tr("copy"), src.is_dir()), progress)
 }
 
@@ -182,7 +212,15 @@ pub fn rename_many(pairs: &[(PathBuf, PathBuf)]) -> io::Result<()> {
 // mode "replace": replaces a with b in the name (without the extension)
 // mode "number": a = template with {name} (original name) and {n} (number, starts at start, zero-padded to b digits)
 // mode "case": a = "lower", "upper" or "title" (first letter of each word)
-pub fn bulk_name(name: &str, is_dir: bool, mode: &str, a: &str, b: &str, index: usize, start: i64) -> String {
+pub fn bulk_name(
+    name: &str,
+    is_dir: bool,
+    mode: &str,
+    a: &str,
+    b: &str,
+    index: usize,
+    start: i64,
+) -> String {
     let (stem, ext) = match name.rfind('.') {
         Some(i) if i > 0 && !is_dir => (&name[..i], &name[i..]),
         _ => (name, ""),
@@ -263,7 +301,9 @@ fn home() -> PathBuf {
 }
 
 fn data_home() -> PathBuf {
-    std::env::var("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|_| home().join(".local/share"))
+    std::env::var("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home().join(".local/share"))
 }
 
 // Personal trash: base folder (files/ and info/)
@@ -286,7 +326,13 @@ pub fn mount_unescape(s: &str) -> PathBuf {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        let octal = (b[i] == b'\\' && i + 3 < b.len() + 0).then(|| std::str::from_utf8(&b[i + 1..i + 4]).ok().and_then(|o| u8::from_str_radix(o, 8).ok())).flatten();
+        let octal = (b[i] == b'\\' && i + 3 < b.len() + 0)
+            .then(|| {
+                std::str::from_utf8(&b[i + 1..i + 4])
+                    .ok()
+                    .and_then(|o| u8::from_str_radix(o, 8).ok())
+            })
+            .flatten();
         match octal {
             Some(c) => {
                 out.push(c);
@@ -303,7 +349,11 @@ pub fn mount_unescape(s: &str) -> PathBuf {
 
 // Mount points from /proc/self/mountinfo (5th field)
 fn mount_points(mountinfo: &str) -> Vec<PathBuf> {
-    mountinfo.lines().filter_map(|l| l.split(' ').nth(4)).map(mount_unescape).collect()
+    mountinfo
+        .lines()
+        .filter_map(|l| l.split(' ').nth(4))
+        .map(mount_unescape)
+        .collect()
 }
 
 // Trashes of the user on these volumes ($volume/.Trash-UID, or $volume/.Trash/UID when .Trash exists), except the one
@@ -314,7 +364,10 @@ fn volume_trashes_in(points: &[PathBuf], uid: u32, home_dev: Option<u64>) -> Vec
         if fs::metadata(mp).map(|m| m.dev()).ok() == home_dev && home_dev.is_some() {
             continue;
         }
-        for base in [mp.join(format!(".Trash-{uid}")), mp.join(".Trash").join(uid.to_string())] {
+        for base in [
+            mp.join(format!(".Trash-{uid}")),
+            mp.join(".Trash").join(uid.to_string()),
+        ] {
             if base.join("files").is_dir() && !found.contains(&base) {
                 found.push(base);
             }
@@ -330,8 +383,14 @@ pub fn volume_trashes() -> Vec<PathBuf> {
         return Vec::new();
     }
     // FILI_MOUNTINFO replaces /proc/self/mountinfo (the test bench, to never empty the real trashes)
-    let mounts = fs::read_to_string(std::env::var_os("FILI_MOUNTINFO").unwrap_or_else(|| "/proc/self/mountinfo".into())).unwrap_or_default();
-    let home_dev = fs::metadata(home_trash()).or_else(|_| fs::metadata(data_home())).map(|m| m.dev()).ok();
+    let mounts = fs::read_to_string(
+        std::env::var_os("FILI_MOUNTINFO").unwrap_or_else(|| "/proc/self/mountinfo".into()),
+    )
+    .unwrap_or_default();
+    let home_dev = fs::metadata(home_trash())
+        .or_else(|_| fs::metadata(data_home()))
+        .map(|m| m.dev())
+        .ok();
     volume_trashes_in(&mount_points(&mounts), unsafe { libc::getuid() }, home_dev)
 }
 
@@ -343,12 +402,16 @@ pub fn all_trashes() -> Vec<PathBuf> {
 }
 
 pub fn trash_is_empty() -> bool {
-    all_trashes().iter().all(|b| fs::read_dir(b.join("files")).is_ok_and(|mut d| d.next().is_none()))
+    all_trashes()
+        .iter()
+        .all(|b| fs::read_dir(b.join("files")).is_ok_and(|mut d| d.next().is_none()))
 }
 
 // Root of the volume that contains p (first ancestor whose parent is on another volume)
 fn topdir(p: &Path) -> PathBuf {
-    let Ok(dev) = fs::metadata(p).map(|m| m.dev()) else { return PathBuf::from("/") };
+    let Ok(dev) = fs::metadata(p).map(|m| m.dev()) else {
+        return PathBuf::from("/");
+    };
     let mut top = p.to_path_buf();
     while let Some(parent) = top.parent() {
         if fs::metadata(parent).map(|m| m.dev()).ok() != Some(dev) {
@@ -392,7 +455,10 @@ pub fn decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%'
-            && let (Some(h), Some(l)) = (b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex))
+            && let (Some(h), Some(l)) = (
+                b.get(i + 1).copied().and_then(hex),
+                b.get(i + 2).copied().and_then(hex),
+            )
         {
             out.push(h * 16 + l);
             i += 3;
@@ -405,7 +471,9 @@ pub fn decode(s: &str) -> String {
 }
 
 fn now_iso() -> String {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as libc::time_t;
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs()) as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe { libc::localtime_r(&t, &mut tm) };
     format!(
@@ -421,18 +489,35 @@ fn now_iso() -> String {
 
 // Puts p in the trash (rename: instant, undoable)
 pub fn trash(p: &Path) -> io::Result<Trashed> {
-    let p = if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir()?.join(p) };
+    let p = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(p)
+    };
     fs::symlink_metadata(&p)?;
     let (base, top) = trash_for(&p)?;
     ensure_trash(&base)?;
-    let name = p.file_name().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?.to_string_lossy();
+    let name = p
+        .file_name()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?
+        .to_string_lossy();
     // Reserve the name through its .trashinfo (exclusive creation), as the specification requires
     let mut n = 0;
     let (trashed, info) = loop {
-        let candidate = if n == 0 { name.to_string() } else { format!("{name}.{n}") };
+        let candidate = if n == 0 {
+            name.to_string()
+        } else {
+            format!("{name}.{n}")
+        };
         let info = base.join("info").join(format!("{candidate}.trashinfo"));
-        match fs::OpenOptions::new().write(true).create_new(true).open(&info) {
-            Ok(f) if !exists(&base.join("files").join(&candidate)) => break (base.join("files").join(&candidate), (info, f)),
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&info)
+        {
+            Ok(f) if !exists(&base.join("files").join(&candidate)) => {
+                break (base.join("files").join(&candidate), (info, f));
+            }
             Ok(_) => {
                 let _ = fs::remove_file(&info);
             }
@@ -443,11 +528,22 @@ pub fn trash(p: &Path) -> io::Result<Trashed> {
     };
     let (info, mut file) = info;
     let recorded = match &top {
-        Some(top) => p.strip_prefix(top).unwrap_or(&p).to_string_lossy().into_owned(),
+        Some(top) => p
+            .strip_prefix(top)
+            .unwrap_or(&p)
+            .to_string_lossy()
+            .into_owned(),
         None => p.to_string_lossy().into_owned(),
     };
-    let text = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", encode(&recorded), now_iso());
-    if let Err(e) = file.write_all(text.as_bytes()).and_then(|()| fs::rename(&p, &trashed)) {
+    let text = format!(
+        "[Trash Info]\nPath={}\nDeletionDate={}\n",
+        encode(&recorded),
+        now_iso()
+    );
+    if let Err(e) = file
+        .write_all(text.as_bytes())
+        .and_then(|()| fs::rename(&p, &trashed))
+    {
         let _ = fs::remove_file(&info);
         return Err(e);
     }
@@ -457,7 +553,12 @@ pub fn trash(p: &Path) -> io::Result<Trashed> {
 fn info_of(trashed: &Path) -> Option<PathBuf> {
     let files = trashed.parent()?;
     let name = trashed.file_name()?.to_string_lossy();
-    Some(files.parent()?.join("info").join(format!("{name}.trashinfo")))
+    Some(
+        files
+            .parent()?
+            .join("info")
+            .join(format!("{name}.trashinfo")),
+    )
 }
 
 // Original location of an item of the trash, from its .trashinfo
@@ -490,7 +591,9 @@ pub fn restore(trashed: &Path) -> io::Result<PathBuf> {
 pub fn empty_trash() -> io::Result<()> {
     for base in all_trashes() {
         for sub in ["files", "info"] {
-            let Ok(d) = fs::read_dir(base.join(sub)) else { continue };
+            let Ok(d) = fs::read_dir(base.join(sub)) else {
+                continue;
+            };
             for e in d.flatten() {
                 remove_tree(&e.path())?;
             }
@@ -506,16 +609,32 @@ mod tests {
     #[test]
     fn mount_points_and_volume_trashes() {
         let info = "22 1 8:2 / / rw - ext4 /dev/sda2 rw\n40 22 0:30 / /run/media/u/MA\\040CLE rw - vfat /dev/sdb1 rw\n41 22 0:31 / /tmp rw - tmpfs tmpfs rw\n";
-        assert_eq!(mount_points(info), vec![PathBuf::from("/"), PathBuf::from("/run/media/u/MA CLE"), PathBuf::from("/tmp")]);
+        assert_eq!(
+            mount_points(info),
+            vec![
+                PathBuf::from("/"),
+                PathBuf::from("/run/media/u/MA CLE"),
+                PathBuf::from("/tmp")
+            ]
+        );
         // A volume with its .Trash-UID trash is found (here a test folder); the one without a trash is not
         let vol = tmp("voltrash");
         let other = tmp("voltrash-empty");
         fs::create_dir_all(vol.join(".Trash-1234/files")).unwrap();
-        assert_eq!(volume_trashes_in(&[vol.clone(), other.clone()], 1234, None), vec![vol.join(".Trash-1234")]);
-        assert_eq!(volume_trashes_in(&[vol.clone()], 99, None), Vec::<PathBuf>::new());
+        assert_eq!(
+            volume_trashes_in(&[vol.clone(), other.clone()], 1234, None),
+            vec![vol.join(".Trash-1234")]
+        );
+        assert_eq!(
+            volume_trashes_in(&[vol.clone()], 99, None),
+            Vec::<PathBuf>::new()
+        );
         // The volume of the home folder is excluded (its trash is the user's)
         let dev = fs::metadata(&vol).unwrap().dev();
-        assert_eq!(volume_trashes_in(&[vol.clone()], 1234, Some(dev)), Vec::<PathBuf>::new());
+        assert_eq!(
+            volume_trashes_in(&[vol.clone()], 1234, Some(dev)),
+            Vec::<PathBuf>::new()
+        );
     }
 
     fn tmp(tag: &str) -> PathBuf {
@@ -546,16 +665,37 @@ mod tests {
 
     #[test]
     fn bulk_names() {
-        assert_eq!(bulk_name("IMG_001.jpg", false, "replace", "IMG", "Vacances", 0, 1), "Vacances_001.jpg");
+        assert_eq!(
+            bulk_name("IMG_001.jpg", false, "replace", "IMG", "Vacances", 0, 1),
+            "Vacances_001.jpg"
+        );
         // The extension is never touched
-        assert_eq!(bulk_name("a.jpg.jpg", false, "replace", "jpg", "png", 0, 1), "a.png.jpg");
-        assert_eq!(bulk_name("photo.jpg", false, "number", "Photo {n}", "3", 4, 8), "Photo 012.jpg");
-        assert_eq!(bulk_name("photo.jpg", false, "number", "{name}-{n}", "", 0, 1), "photo-1.jpg");
-        assert_eq!(bulk_name("MON FICHIER.TXT", false, "case", "lower", "", 0, 1), "mon fichier.TXT");
-        assert_eq!(bulk_name("mon fichier-de_test.txt", false, "case", "title", "", 0, 1), "Mon Fichier-De_Test.txt");
+        assert_eq!(
+            bulk_name("a.jpg.jpg", false, "replace", "jpg", "png", 0, 1),
+            "a.png.jpg"
+        );
+        assert_eq!(
+            bulk_name("photo.jpg", false, "number", "Photo {n}", "3", 4, 8),
+            "Photo 012.jpg"
+        );
+        assert_eq!(
+            bulk_name("photo.jpg", false, "number", "{name}-{n}", "", 0, 1),
+            "photo-1.jpg"
+        );
+        assert_eq!(
+            bulk_name("MON FICHIER.TXT", false, "case", "lower", "", 0, 1),
+            "mon fichier.TXT"
+        );
+        assert_eq!(
+            bulk_name("mon fichier-de_test.txt", false, "case", "title", "", 0, 1),
+            "Mon Fichier-De_Test.txt"
+        );
         // A folder with a dot in the name has no extension; a hidden file keeps its leading dot
         assert_eq!(bulk_name("v1.2", true, "replace", "1", "9", 0, 1), "v9.2");
-        assert_eq!(bulk_name(".bashrc", false, "case", "upper", "", 0, 1), ".BASHRC");
+        assert_eq!(
+            bulk_name(".bashrc", false, "case", "upper", "", 0, 1),
+            ".BASHRC"
+        );
     }
 
     #[test]
@@ -564,7 +704,13 @@ mod tests {
         fs::write(d.join("a"), "A").unwrap();
         fs::write(d.join("b"), "B").unwrap();
         rename_many(&[(d.join("a"), d.join("b")), (d.join("b"), d.join("a"))]).unwrap();
-        assert_eq!((fs::read_to_string(d.join("a")).unwrap(), fs::read_to_string(d.join("b")).unwrap()), ("B".into(), "A".into()));
+        assert_eq!(
+            (
+                fs::read_to_string(d.join("a")).unwrap(),
+                fs::read_to_string(d.join("b")).unwrap()
+            ),
+            ("B".into(), "A".into())
+        );
         // Target already taken by an item outside the batch: nothing moves
         fs::write(d.join("c"), "C").unwrap();
         assert!(rename_many(&[(d.join("a"), d.join("c"))]).is_err());
@@ -583,7 +729,10 @@ mod tests {
         // The name was freed by the caller (the old one went to the trash: see trash_and_restore)
         let target = d.join("b/f.txt");
         let dst = copy_to(&d.join("a/f.txt"), target.clone(), &mut all).unwrap();
-        assert_eq!((dst, fs::read_to_string(&target).unwrap()), (target, "new".into()));
+        assert_eq!(
+            (dst, fs::read_to_string(&target).unwrap()),
+            (target, "new".into())
+        );
         let moved = move_to(&d.join("a/f.txt"), d.join("b/g.txt"), &mut all).unwrap();
         assert!(exists(&moved) && !exists(&d.join("a/f.txt")));
         fs::remove_dir_all(&d).unwrap();
@@ -619,7 +768,10 @@ mod tests {
         .unwrap();
         assert_eq!(dst, d.join("src copy"));
         assert_eq!(fs::read_to_string(dst.join("sub/f")).unwrap(), "hello");
-        assert_eq!(fs::read_link(dst.join("link")).unwrap(), PathBuf::from("sub/f"));
+        assert_eq!(
+            fs::read_link(dst.join("link")).unwrap(),
+            PathBuf::from("sub/f")
+        );
         assert_eq!((seen, tree_size(&d.join("src")) >= 5), (5, true));
         fs::remove_dir_all(&d).unwrap();
     }
@@ -647,8 +799,14 @@ mod tests {
         assert!(!exists(&d.join("f")));
         assert_eq!(fs::read_to_string(d.join("to/f")).unwrap(), "2");
         assert!(rename(&d.join("to/f"), "g").is_ok());
-        assert_eq!(rename(&d.join("to/g"), "f copy").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(rename(&d.join("to/g"), "a/b").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            rename(&d.join("to/g"), "f copy").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(
+            rename(&d.join("to/g"), "a/b").unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -665,7 +823,11 @@ mod tests {
         assert_eq!(t.trashed, data.join("Trash/files/é a.txt"));
         assert!(!exists(&work.join("é a.txt")));
         let info = fs::read_to_string(data.join("Trash/info/é a.txt.trashinfo")).unwrap();
-        assert!(info.starts_with("[Trash Info]\nPath=") && info.contains("%C3%A9%20a.txt") && info.contains("DeletionDate="));
+        assert!(
+            info.starts_with("[Trash Info]\nPath=")
+                && info.contains("%C3%A9%20a.txt")
+                && info.contains("DeletionDate=")
+        );
         // Same name a second time
         fs::write(work.join("é a.txt"), "2").unwrap();
         let t2 = trash(&work.join("é a.txt")).unwrap();
@@ -680,7 +842,13 @@ mod tests {
         trash(&work.join("x")).unwrap();
         assert!(!trash_is_empty());
         empty_trash().unwrap();
-        assert!(trash_is_empty() && fs::read_dir(data.join("Trash/info")).unwrap().next().is_none());
+        assert!(
+            trash_is_empty()
+                && fs::read_dir(data.join("Trash/info"))
+                    .unwrap()
+                    .next()
+                    .is_none()
+        );
         unsafe { std::env::remove_var("XDG_DATA_HOME") };
         fs::remove_dir_all(&d).unwrap();
     }

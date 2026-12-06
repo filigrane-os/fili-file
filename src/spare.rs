@@ -5,15 +5,26 @@
 use std::{
     env, fs,
     io::{Read, Write},
-    os::unix::{net::{UnixListener, UnixStream}, process::CommandExt},
+    os::unix::{
+        net::{UnixListener, UnixStream},
+        process::CommandExt,
+    },
     path::PathBuf,
     process::{Command, Stdio},
-    sync::{OnceLock, atomic::{AtomicBool, Ordering}},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
 // Variables of the launch that the claimed window takes over (focus token for the compositor, search path, terminal)
-const LAUNCH_ENV: [&str; 4] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID", "PATH", "TERMINAL"];
+const LAUNCH_ENV: [&str; 4] = [
+    "XDG_ACTIVATION_TOKEN",
+    "DESKTOP_STARTUP_ID",
+    "PATH",
+    "TERMINAL",
+];
 // Variable that makes a new spare wait this many seconds before it loads (a launch just finished: not during its start)
 const DELAY_ENV: &str = "FILI_SPARE_DELAY";
 // Identity of the binary the spare runs, taken when it binds: a claim from another build (upgrade) is refused
@@ -49,7 +60,11 @@ pub fn take_warm() -> bool {
 fn socket() -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let dir = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join("fili");
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).ok()?;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .ok()?;
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).ok()?;
     Some(dir.join("fili-file-spare.sock"))
 }
@@ -58,13 +73,20 @@ fn socket() -> Option<PathBuf> {
 fn exe_path() -> Option<PathBuf> {
     let exe = env::current_exe().ok()?;
     let text = exe.to_string_lossy();
-    Some(text.strip_suffix(" (deleted)").map_or(exe.clone(), PathBuf::from))
+    Some(
+        text.strip_suffix(" (deleted)")
+            .map_or(exe.clone(), PathBuf::from),
+    )
 }
 
 // Device, inode and modification time of the installed binary: changes when an update replaces it
 fn exe_id() -> String {
     use std::os::unix::fs::MetadataExt;
-    exe_path().and_then(|p| fs::metadata(p).ok()).map_or(String::new(), |m| format!("{}:{}:{}", m.dev(), m.ino(), m.mtime()))
+    exe_path()
+        .and_then(|p| fs::metadata(p).ok())
+        .map_or(String::new(), |m| {
+            format!("{}:{}:{}", m.dev(), m.ino(), m.mtime())
+        })
 }
 
 // What a claim carries: the arguments and the working folder of the launch that the spare takes over
@@ -72,21 +94,33 @@ static CLAIM: OnceLock<(Vec<String>, String)> = OnceLock::new();
 
 // Arguments of this launch (the claim's if the spare was claimed)
 pub fn args() -> Vec<String> {
-    CLAIM.get().map_or_else(|| env::args().skip(1).collect(), |(a, _)| a.clone())
+    CLAIM
+        .get()
+        .map_or_else(|| env::args().skip(1).collect(), |(a, _)| a.clone())
 }
 
 pub fn cwd() -> Option<String> {
-    CLAIM.get().map(|(_, c)| c.clone()).or_else(|| env::current_dir().ok().map(|d| d.to_string_lossy().into_owned()))
+    CLAIM.get().map(|(_, c)| c.clone()).or_else(|| {
+        env::current_dir()
+            .ok()
+            .map(|d| d.to_string_lossy().into_owned())
+    })
 }
 
 // A launch that a spare can take over: no file chooser, no option other than --info
 pub fn claimable(args: &[String]) -> bool {
-    args.iter().all(|a| a == "--info" || !a.starts_with("--")) && args.iter().filter(|a| !a.starts_with("--")).count() <= 1
+    args.iter().all(|a| a == "--info" || !a.starts_with("--"))
+        && args.iter().filter(|a| !a.starts_with("--")).count() <= 1
 }
 
 // Message: verb NUL binary id NUL cwd NUL number of variables NUL KEY=VALUE... NUL arg NUL arg ...
 fn encode(verb: &str, id: &str, cwd: &str, env: &[(String, String)], args: &[String]) -> Vec<u8> {
-    let mut parts = vec![verb.to_string(), id.to_string(), cwd.to_string(), env.len().to_string()];
+    let mut parts = vec![
+        verb.to_string(),
+        id.to_string(),
+        cwd.to_string(),
+        env.len().to_string(),
+    ];
     parts.extend(env.iter().map(|(k, v)| format!("{k}={v}")));
     parts.extend(args.iter().cloned());
     parts.join("\0").into_bytes()
@@ -107,13 +141,28 @@ fn decode(raw: &[u8]) -> Message {
     let id = it.next().unwrap_or_default();
     let cwd = it.next().unwrap_or_default();
     let n: usize = it.next().and_then(|n| n.parse().ok()).unwrap_or(0);
-    let env = it.by_ref().take(n).filter_map(|kv| kv.split_once('=').map(|(k, v)| (k.to_string(), v.to_string()))).collect();
-    Message { verb, id, cwd, env, args: it.collect() }
+    let env = it
+        .by_ref()
+        .take(n)
+        .filter_map(|kv| {
+            kv.split_once('=')
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+        })
+        .collect();
+    Message {
+        verb,
+        id,
+        cwd,
+        env,
+        args: it.collect(),
+    }
 }
 
 fn ask(msg: &[u8]) -> bool {
     let Some(sock) = socket() else { return false };
-    let Ok(mut c) = UnixStream::connect(sock) else { return false };
+    let Ok(mut c) = UnixStream::connect(sock) else {
+        return false;
+    };
     c.set_read_timeout(Some(Duration::from_secs(5))).ok();
     if c.write_all(msg).is_err() {
         return false;
@@ -127,13 +176,21 @@ fn ask(msg: &[u8]) -> bool {
 // Hands the launch to the spare: true if it took it (nothing else to do), false to start normally
 pub fn claim(args: &[String]) -> bool {
     let cwd = env::current_dir().map_or(String::new(), |d| d.to_string_lossy().into_owned());
-    let env: Vec<(String, String)> = LAUNCH_ENV.iter().filter_map(|k| env::var(k).ok().map(|v| (k.to_string(), v))).collect();
+    let env: Vec<(String, String)> = LAUNCH_ENV
+        .iter()
+        .filter_map(|k| env::var(k).ok().map(|v| (k.to_string(), v)))
+        .collect();
     ask(&encode("claim", &exe_id(), &cwd, &env, args))
 }
 
 // Resident mode on? The choice made in Settings (state file, key resident) takes precedence over `resident` of fili-file.toml
 pub fn enabled() -> bool {
-    match crate::bridge::ui_get(&fs::read_to_string(crate::bridge::ui_file()).unwrap_or_default(), "resident").as_str() {
+    match crate::bridge::ui_get(
+        &fs::read_to_string(crate::bridge::ui_file()).unwrap_or_default(),
+        "resident",
+    )
+    .as_str()
+    {
         "1" => true,
         "0" => false,
         _ => crate::config::load().resident,
@@ -192,7 +249,12 @@ pub fn start_later(secs: u64) {
 fn spawn(delay: u64) {
     if let Some(exe) = exe_path() {
         let mut cmd = Command::new(exe);
-        cmd.arg("--spare").current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+        cmd.arg("--spare")
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0);
         if delay > 0 {
             cmd.env(DELAY_ENV, delay.to_string());
         }
@@ -249,7 +311,9 @@ pub fn serve(listener: UnixListener, on_claim: impl Fn() + Send + 'static) {
                     for k in LAUNCH_ENV {
                         match msg.env.iter().find(|(n, _)| n == k) {
                             Some((_, v)) => unsafe { env::set_var(k, v) },
-                            None if k.starts_with("XDG_ACT") || k.starts_with("DESKTOP_") => unsafe { env::remove_var(k) },
+                            None if k.starts_with("XDG_ACT") || k.starts_with("DESKTOP_") => unsafe {
+                                env::remove_var(k)
+                            },
                             None => {}
                         }
                     }
@@ -289,8 +353,17 @@ mod tests {
     #[test]
     fn message_round_trip() {
         let env = vec![("XDG_ACTIVATION_TOKEN".to_string(), "t=k".to_string())];
-        let m = decode(&encode("claim", "1:2:3", "/home/a", &env, &a(&["--info", "/tmp/x y"])));
-        assert_eq!((m.verb.as_str(), m.id.as_str(), m.cwd.as_str()), ("claim", "1:2:3", "/home/a"));
+        let m = decode(&encode(
+            "claim",
+            "1:2:3",
+            "/home/a",
+            &env,
+            &a(&["--info", "/tmp/x y"]),
+        ));
+        assert_eq!(
+            (m.verb.as_str(), m.id.as_str(), m.cwd.as_str()),
+            ("claim", "1:2:3", "/home/a")
+        );
         assert_eq!(m.env, env);
         assert_eq!(m.args, a(&["--info", "/tmp/x y"]));
         let m = decode(&encode("quit", "", "", &[], &[]));

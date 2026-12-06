@@ -33,7 +33,8 @@ pub const ACTIONS: &[&str] = &[
 
 // Whether the session runs niri (its socket is announced in the environment) and the `niri` program is there
 pub fn available() -> bool {
-    std::env::var_os("NIRI_SOCKET").is_some_and(|s| !s.is_empty()) && crate::tools::available("niri")
+    std::env::var_os("NIRI_SOCKET").is_some_and(|s| !s.is_empty())
+        && crate::tools::available("niri")
 }
 
 // Runs one action of the list without waiting for it; false when the name is not on the list or niri is absent
@@ -41,13 +42,24 @@ pub fn run(name: &str) -> bool {
     if !ACTIONS.contains(&name) || !available() {
         return false;
     }
-    Command::new("niri").args(["msg", "action", name]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+    Command::new("niri")
+        .args(["msg", "action", name])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
 }
 
 // First numbers of the array that follows `"key":[` in niri's JSON (compact), for example `"window_size":[1431,567]`
 fn numbers(json: &str, key: &str, count: usize) -> Option<Vec<f64>> {
     let at = json.find(&format!("\"{key}\":["))? + key.len() + 4;
-    let list: Vec<f64> = json[at..].split(']').next()?.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+    let list: Vec<f64> = json[at..]
+        .split(']')
+        .next()?
+        .split(',')
+        .filter_map(|n| n.trim().parse().ok())
+        .collect();
     (list.len() >= count).then_some(list)
 }
 
@@ -63,7 +75,15 @@ pub fn state() -> String {
     if !available() {
         return String::new();
     }
-    let run = |args: &[&str]| Command::new("niri").args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let run = |args: &[&str]| {
+        Command::new("niri")
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+    };
     let window = run(&["msg", "-j", "focused-window"]);
     let mut on = state_of(&window, &run(&["msg", "-j", "focused-output"]));
     if stacked(&window, &run(&["msg", "-j", "windows"])) {
@@ -75,9 +95,21 @@ pub fn state() -> String {
 // Whether the focused window shares its column with other tiled windows: the "join" actions then take it out of the
 // column instead of merging it into the neighbour, and the column actions (tabs, move up/down) have something to act on
 fn stacked(window: &str, windows: &str) -> bool {
-    let key = |w: &str| Some((number(w, "workspace_id")?, numbers(w, "pos_in_scrolling_layout", 2)?[0]));
-    let Some(mine) = key(window) else { return false };
-    windows.split("{\"id\":").skip(1).filter(|w| !w.contains("\"is_floating\":true") && key(w) == Some(mine)).count() > 1
+    let key = |w: &str| {
+        Some((
+            number(w, "workspace_id")?,
+            numbers(w, "pos_in_scrolling_layout", 2)?[0],
+        ))
+    };
+    let Some(mine) = key(window) else {
+        return false;
+    };
+    windows
+        .split("{\"id\":")
+        .skip(1)
+        .filter(|w| !w.contains("\"is_floating\":true") && key(w) == Some(mine))
+        .count()
+        > 1
 }
 
 fn state_of(window: &str, output: &str) -> Vec<&'static str> {
@@ -88,7 +120,13 @@ fn state_of(window: &str, output: &str) -> Vec<&'static str> {
     }
     // The size that counts is the logical one (the "modes" of the output also have a width and a height)
     let logical = output.find("\"logical\"").map_or("", |i| &output[i..]);
-    let (Some(size), Some(out_w), Some(out_h)) = (numbers(window, "window_size", 2), number(logical, "width"), number(logical, "height")) else { return on };
+    let (Some(size), Some(out_w), Some(out_h)) = (
+        numbers(window, "window_size", 2),
+        number(logical, "width"),
+        number(logical, "height"),
+    ) else {
+        return on;
+    };
     if !floating {
         if size[0] >= out_w * 0.95 {
             on.push("maximize-column");
@@ -110,7 +148,14 @@ pub struct Win {
 }
 
 fn windows() -> Vec<Win> {
-    let Ok(out) = Command::new("niri").args(["msg", "windows"]).stdin(Stdio::null()).stderr(Stdio::null()).output() else { return Vec::new() };
+    let Ok(out) = Command::new("niri")
+        .args(["msg", "windows"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
     parse_windows(&String::from_utf8_lossy(&out.stdout))
 }
 
@@ -119,8 +164,16 @@ fn parse_windows(text: &str) -> Vec<Win> {
     for line in text.lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("Window ID ") {
-            let id = rest.split(':').next().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
-            list.push(Win { id, app: String::new(), focused: rest.contains("(focused)") });
+            let id = rest
+                .split(':')
+                .next()
+                .and_then(|n| n.trim().parse().ok())
+                .unwrap_or(0);
+            list.push(Win {
+                id,
+                app: String::new(),
+                focused: rest.contains("(focused)"),
+            });
         } else if let Some(rest) = line.strip_prefix("App ID: ")
             && let Some(last) = list.last_mut()
         {
@@ -140,9 +193,27 @@ pub fn snapshot() -> Vec<Win> {
 // windows listed before the launch) is brought to the front at once. If the application opens a new window instead,
 // niri gives that one the focus a moment later, so nothing is lost.
 pub fn raise_existing(before: &[Win], names: &[String]) {
-    let Some(existing) = before.iter().rev().find(|w| names.contains(&w.app)).map(|w| w.id) else { return };
+    let Some(existing) = before
+        .iter()
+        .rev()
+        .find(|w| names.contains(&w.app))
+        .map(|w| w.id)
+    else {
+        return;
+    };
     std::thread::spawn(move || {
-        let _ = Command::new("niri").args(["msg", "action", "focus-window", "--id", &existing.to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = Command::new("niri")
+            .args([
+                "msg",
+                "action",
+                "focus-window",
+                "--id",
+                &existing.to_string(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     });
 }
 
@@ -155,7 +226,18 @@ mod tests {
         let text = "Window ID 7: (focused)\n  Title: \"a\"\n  App ID: \"Foot\"\n  PID: 1\n\nWindow ID 9:\n  Title: \"b\"\n  App ID: \"org.gnome.TextEditor\"\n";
         assert_eq!(
             parse_windows(text),
-            vec![Win { id: 7, app: "foot".into(), focused: true }, Win { id: 9, app: "org.gnome.texteditor".into(), focused: false }]
+            vec![
+                Win {
+                    id: 7,
+                    app: "foot".into(),
+                    focused: true
+                },
+                Win {
+                    id: 9,
+                    app: "org.gnome.texteditor".into(),
+                    focused: false
+                }
+            ]
         );
         assert!(parse_windows("").is_empty());
     }
@@ -166,8 +248,18 @@ mod tests {
         let tiled = r#"{"id":1,"is_floating":false,"layout":{"window_size":[1431,567],"tile_size":[1430.8,566.8]}}"#;
         let full = r#"{"id":1,"is_floating":false,"layout":{"window_size":[1462,914]}}"#;
         let small = r#"{"id":1,"is_floating":true,"layout":{"window_size":[700,500]}}"#;
-        assert_eq!(state_of(tiled, out), vec!["maximize-column", "expand-column-to-available-width"]);
-        assert_eq!(state_of(full, out), vec!["maximize-column", "expand-column-to-available-width", "maximize-window-to-edges"]);
+        assert_eq!(
+            state_of(tiled, out),
+            vec!["maximize-column", "expand-column-to-available-width"]
+        );
+        assert_eq!(
+            state_of(full, out),
+            vec![
+                "maximize-column",
+                "expand-column-to-available-width",
+                "maximize-window-to-edges"
+            ]
+        );
         assert_eq!(state_of(small, out), vec!["toggle-window-floating"]);
         assert!(state_of("", "").is_empty());
     }
@@ -193,8 +285,15 @@ mod tests {
     #[test]
     fn the_panel_and_the_list_agree() {
         // The panel is the kit's: next to the token file the build script hands over (DEP_FILI_UI_THEME_QML)
-        let qml = std::fs::read_to_string(std::path::Path::new(env!("FILI_UI_THEME_QML")).with_file_name("FiliWindowPanel.qml")).unwrap();
-        let used: Vec<&str> = qml.split("action: \"").skip(1).filter_map(|t| t.split('"').next()).collect();
+        let qml = std::fs::read_to_string(
+            std::path::Path::new(env!("FILI_UI_THEME_QML")).with_file_name("FiliWindowPanel.qml"),
+        )
+        .unwrap();
+        let used: Vec<&str> = qml
+            .split("action: \"")
+            .skip(1)
+            .filter_map(|t| t.split('"').next())
+            .collect();
         for u in &used {
             assert!(ACTIONS.contains(u), "{u} is shown but not allowed");
         }

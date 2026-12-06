@@ -29,8 +29,8 @@ use std::{
 
 // Recognized archive extensions (compound ones first). tar: read by tar; anything else by 7z.
 const EXTS: [&str; 19] = [
-    "tar.gz", "tar.xz", "tar.bz2", "tar.zst", "tgz", "txz", "tbz2", "tzst", "tar", "zip", "7z", "rar", "iso", "gz", "xz", "bz2",
-    "zst", "cab", "jar",
+    "tar.gz", "tar.xz", "tar.bz2", "tar.zst", "tgz", "txz", "tbz2", "tzst", "tar", "zip", "7z",
+    "rar", "iso", "gz", "xz", "bz2", "zst", "cab", "jar",
 ];
 
 // (name without the archive extension, lower-case extension)
@@ -46,7 +46,9 @@ fn is_tar(ext: &str) -> bool {
 }
 
 fn file_name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Archive".into())
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Archive".into())
 }
 
 fn exists(p: &Path) -> bool {
@@ -56,8 +58,16 @@ fn exists(p: &Path) -> bool {
 // First free name in `dir`: "name.ext", "name 2.ext", "name 3.ext"...
 fn unique(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     let make = |n: u32| {
-        let s = if n == 1 { stem.to_string() } else { format!("{stem} {n}") };
-        dir.join(if ext.is_empty() { s } else { format!("{s}.{ext}") })
+        let s = if n == 1 {
+            stem.to_string()
+        } else {
+            format!("{stem} {n}")
+        };
+        dir.join(if ext.is_empty() {
+            s
+        } else {
+            format!("{s}.{ext}")
+        })
     };
     (1..).map(make).find(|p| !exists(p)).unwrap()
 }
@@ -65,19 +75,33 @@ fn unique(dir: &Path, stem: &str, ext: &str) -> PathBuf {
 // Runs a program. stdin: closed, or the password followed by a line break (7z reads it so; never as an argument, which
 // `ps` would show). The error carries the end of the output; an encrypted archive gives "protected by a password" (no
 // password given) or "wrong password".
-fn run(program: &str, args: &[OsString], cwd: &Path, envs: &[(&str, String)], password: Option<&str>) -> Result<(), String> {
+fn run(
+    program: &str,
+    args: &[OsString],
+    cwd: &Path,
+    envs: &[(&str, String)],
+    password: Option<&str>,
+) -> Result<(), String> {
     let mut child = Command::new(program)
         .args(args)
         .current_dir(cwd)
         .envs(envs.iter().map(|(k, v)| (*k, v.as_str())))
         .env("ZSTD_NBTHREADS", "0")
-        .stdin(if password.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if password.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(
-            |e| if e.kind() == std::io::ErrorKind::NotFound { format!("{program} is not installed") } else { e.to_string() },
-        )?;
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                format!("{program} is not installed")
+            } else {
+                e.to_string()
+            }
+        })?;
     if let (Some(pw), Some(mut stdin)) = (password, child.stdin.take()) {
         use std::io::Write;
         // 7z asks twice when creating (entry and confirmation) if it reads a terminal, once otherwise: we send one line
@@ -102,22 +126,41 @@ fn run(program: &str, args: &[OsString], cwd: &Path, envs: &[(&str, String)], pa
     }
     let all = format!("{out}\n{err}").to_lowercase();
     if all.contains("wrong password") || all.contains("cannot open encrypted") {
-        return Err(if password.is_some() { "wrong password" } else { "the archive is protected by a password" }.into());
+        return Err(if password.is_some() {
+            "wrong password"
+        } else {
+            "the archive is protected by a password"
+        }
+        .into());
     }
-    if password.is_none() && (all.contains("enter password") || all.contains("break signaled") || all.contains("encrypted")) {
+    if password.is_none()
+        && (all.contains("enter password")
+            || all.contains("break signaled")
+            || all.contains("encrypted"))
+    {
         return Err("the archive is protected by a password".into());
     }
     let tail: Vec<&str> = err.lines().filter(|l| !l.trim().is_empty()).collect();
     let tail = tail[tail.len().saturating_sub(2)..].join(" ");
-    Err(if tail.is_empty() { format!("{program} failed") } else { tail })
+    Err(if tail.is_empty() {
+        format!("{program} failed")
+    } else {
+        tail
+    })
 }
 
 // First line of the standard input (option --password-stdin)
 fn read_password() -> Result<String, String> {
     let mut line = String::new();
-    std::io::stdin().read_line(&mut line).map_err(|e| e.to_string())?;
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?;
     let pw = line.trim_end_matches(['\n', '\r']).to_string();
-    if pw.is_empty() { Err("empty password".into()) } else { Ok(pw) }
+    if pw.is_empty() {
+        Err("empty password".into())
+    } else {
+        Ok(pw)
+    }
 }
 
 fn os(s: &str) -> OsString {
@@ -134,8 +177,12 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "-f" | "--format" => format = Some(it.next().ok_or("-f needs a format")?.to_lowercase()),
-            "-o" | "--output" => out = Some(PathBuf::from(it.next().ok_or("-o needs a file name")?)),
+            "-f" | "--format" => {
+                format = Some(it.next().ok_or("-f needs a format")?.to_lowercase())
+            }
+            "-o" | "--output" => {
+                out = Some(PathBuf::from(it.next().ok_or("-o needs a file name")?))
+            }
             "-l" | "--level" => {
                 level = it.next().ok_or("-l needs a level")?.to_lowercase();
                 if !matches!(level.as_str(), "fast" | "normal" | "best") {
@@ -153,8 +200,10 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
     if items.is_empty() {
         return Err(USAGE_PACK.into());
     }
-    let items: Vec<PathBuf> =
-        items.iter().map(|p| std::path::absolute(p).map_err(|e| e.to_string())).collect::<Result<_, _>>()?;
+    let items: Vec<PathBuf> = items
+        .iter()
+        .map(|p| std::path::absolute(p).map_err(|e| e.to_string()))
+        .collect::<Result<_, _>>()?;
     for p in &items {
         if !exists(p) {
             return Err(format!("“{}” does not exist", file_name(p)));
@@ -162,7 +211,11 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
     }
     // Common folder: the names in the archive are relative to it
     let base = {
-        let mut c: Vec<Component> = items[0].parent().unwrap_or(Path::new("/")).components().collect();
+        let mut c: Vec<Component> = items[0]
+            .parent()
+            .unwrap_or(Path::new("/"))
+            .components()
+            .collect();
         for p in &items[1..] {
             let q: Vec<Component> = p.parent().unwrap_or(Path::new("/")).components().collect();
             let n = c.iter().zip(&q).take_while(|(a, b)| a == b).count();
@@ -170,7 +223,15 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
         }
         c.iter().collect::<PathBuf>()
     };
-    let rels: Vec<String> = items.iter().map(|p| p.strip_prefix(&base).unwrap().to_string_lossy().into_owned()).collect();
+    let rels: Vec<String> = items
+        .iter()
+        .map(|p| {
+            p.strip_prefix(&base)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
     if rels.iter().any(|r| r.is_empty()) {
         return Err("cannot compress the root folder".into());
     }
@@ -182,7 +243,11 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
             "tgz" => "tar.gz".into(),
             "txz" => "tar.xz".into(),
             "tzst" | "zst" => "tar.zst".into(),
-            other => return Err(format!("unknown format “{other}” (zip, 7z, tar.gz, tar.xz, tar.zst)")),
+            other => {
+                return Err(format!(
+                    "unknown format “{other}” (zip, 7z, tar.gz, tar.xz, tar.zst)"
+                ));
+            }
         })
     };
     let (dest, fmt) = match &out {
@@ -204,7 +269,10 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
             let stem = if items.len() == 1 {
                 let n = file_name(&items[0]);
                 // a file loses its extension (photo.jpg -> photo.zip), a folder keeps its name
-                match (fs::symlink_metadata(&items[0]).map(|m| m.is_dir()), n.rsplit_once('.')) {
+                match (
+                    fs::symlink_metadata(&items[0]).map(|m| m.is_dir()),
+                    n.rsplit_once('.'),
+                ) {
                     (Ok(false), Some((s, _))) if !s.is_empty() => s.to_string(),
                     _ => n,
                 }
@@ -228,7 +296,11 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
         None
     };
     // Written under a hidden name that keeps the extension (zip would add its own otherwise), then renamed
-    let tmp = dir.join(format!(".{}.{}.part.{fmt}", file_name(&dest), std::process::id()));
+    let tmp = dir.join(format!(
+        ".{}.{}.part.{fmt}",
+        file_name(&dest),
+        std::process::id()
+    ));
     let result = (|| {
         let mut a: Vec<OsString> = Vec::new();
         let mut envs: Vec<(&str, String)> = Vec::new();
@@ -240,7 +312,15 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
         let program = match fmt.as_str() {
             // With a password, classic zip (weak encryption, password as an argument) is avoided: 7z writes an AES-256 zip
             "zip" if password.is_some() => {
-                a.extend([os("a"), os("-tzip"), os("-mem=AES256"), os("-p"), os("-y"), os("-bd"), os("-snl")]);
+                a.extend([
+                    os("a"),
+                    os("-tzip"),
+                    os("-mem=AES256"),
+                    os("-p"),
+                    os("-y"),
+                    os("-bd"),
+                    os("-snl"),
+                ]);
                 a.push(os(&lv("-mx=1", "-mx=5", "-mx=9")));
                 if skip_hidden {
                     a.push(os("-xr!.*"));
@@ -250,7 +330,13 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
                 "7z"
             }
             "zip" => {
-                a.extend([os("-q"), os("-r"), os("-y"), os(&lv("-1", "-6", "-9")), tmp.clone().into_os_string()]);
+                a.extend([
+                    os("-q"),
+                    os("-r"),
+                    os("-y"),
+                    os(&lv("-1", "-6", "-9")),
+                    tmp.clone().into_os_string(),
+                ]);
                 a.extend(rels.iter().map(|r| os(&format!("./{r}"))));
                 if skip_hidden {
                     a.extend([os("-x"), os("*/.*")]);
@@ -258,7 +344,13 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
                 "zip"
             }
             "7z" => {
-                a.extend([os("a"), os("-y"), os("-bd"), os("-snl"), os(&lv("-mx=1", "-mx=5", "-mx=9"))]);
+                a.extend([
+                    os("a"),
+                    os("-y"),
+                    os("-bd"),
+                    os("-snl"),
+                    os(&lv("-mx=1", "-mx=5", "-mx=9")),
+                ]);
                 if password.is_some() {
                     // file names encrypted too
                     a.extend([os("-mhe=on"), os("-p")]);
@@ -305,14 +397,22 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
 
 // ---- unpack --------------------------------------------------------------------------------------------
 
-fn unpack_one(archive: &Path, into: Option<&Path>, password: Option<&str>) -> Result<PathBuf, String> {
+fn unpack_one(
+    archive: &Path,
+    into: Option<&Path>,
+    password: Option<&str>,
+) -> Result<PathBuf, String> {
     let archive = std::path::absolute(archive).map_err(|e| e.to_string())?;
     let name = file_name(&archive);
     if !archive.is_file() {
         return Err(format!("“{name}” is not a file"));
     }
-    let (stem, ext) = split_ext(&name).map(|(s, e)| (s, e)).unwrap_or_else(|| (name.clone(), ""));
-    let dir = into.map(Path::to_path_buf).unwrap_or_else(|| archive.parent().unwrap().to_path_buf());
+    let (stem, ext) = split_ext(&name)
+        .map(|(s, e)| (s, e))
+        .unwrap_or_else(|| (name.clone(), ""));
+    let dir = into
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| archive.parent().unwrap().to_path_buf());
     if !dir.is_dir() {
         return Err(format!("“{}” is not a folder", dir.display()));
     }
@@ -320,7 +420,12 @@ fn unpack_one(archive: &Path, into: Option<&Path>, password: Option<&str>) -> Re
     let tmp = dir.join(format!(".{stem}.{}.part", std::process::id()));
     fs::create_dir(&tmp).map_err(|e| format!("cannot write in “{}”: {e}", dir.display()))?;
     let args: Vec<OsString> = if is_tar(ext) {
-        vec![os("-xf"), archive.clone().into_os_string(), os("-C"), tmp.clone().into_os_string()]
+        vec![
+            os("-xf"),
+            archive.clone().into_os_string(),
+            os("-C"),
+            tmp.clone().into_os_string(),
+        ]
     } else {
         vec![
             os("x"),
@@ -334,8 +439,11 @@ fn unpack_one(archive: &Path, into: Option<&Path>, password: Option<&str>) -> Re
     };
     let program = if is_tar(ext) { "tar" } else { "7z" };
     let done = run(program, &args, &dir, &[], password).and_then(|()| {
-        let mut top: Vec<PathBuf> =
-            fs::read_dir(&tmp).map_err(|e| e.to_string())?.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        let mut top: Vec<PathBuf> = fs::read_dir(&tmp)
+            .map_err(|e| e.to_string())?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .collect();
         if top.is_empty() {
             return Err("the archive is empty".into());
         }
@@ -370,7 +478,9 @@ fn unpack(args: &[String]) -> (Vec<PathBuf>, Vec<String>) {
             "--password-stdin" => ask_password = true,
             "-q" | "--quiet" => {}
             "--" => archives.extend(it.by_ref().map(PathBuf::from)),
-            s if s.starts_with('-') && s.len() > 1 => return (vec![], vec![format!("unknown option {s}")]),
+            s if s.starts_with('-') && s.len() > 1 => {
+                return (vec![], vec![format!("unknown option {s}")]);
+            }
             s => archives.push(PathBuf::from(s)),
         }
     }
@@ -396,7 +506,9 @@ fn unpack(args: &[String]) -> (Vec<PathBuf>, Vec<String>) {
 }
 
 fn list(args: &[String]) -> Result<(), String> {
-    let [a] = args else { return Err("usage: fili-archive list ARCHIVE".into()) };
+    let [a] = args else {
+        return Err("usage: fili-archive list ARCHIVE".into());
+    };
     let name = file_name(Path::new(a));
     let tar = split_ext(&name).map(|(_, e)| is_tar(e)).unwrap_or(false);
     let st = if tar {
@@ -405,16 +517,32 @@ fn list(args: &[String]) -> Result<(), String> {
         Command::new("7z").args(["l", "-bd", "--", a]).status()
     }
     .map_err(|e| e.to_string())?;
-    if st.success() { Ok(()) } else { Err(format!("cannot read “{name}”")) }
+    if st.success() {
+        Ok(())
+    } else {
+        Err(format!("cannot read “{name}”"))
+    }
 }
 
 // ---- transaction and announcement ----------------------------------------------------------------------------
 
 fn tx_made(paths: &[PathBuf], label: &str) {
-    let tx = format!("{}/.local/bin/fili-tx", env::var("HOME").unwrap_or_default());
-    let tx = if Path::new(&tx).exists() { tx } else { "fili-tx".into() };
+    let tx = format!(
+        "{}/.local/bin/fili-tx",
+        env::var("HOME").unwrap_or_default()
+    );
+    let tx = if Path::new(&tx).exists() {
+        tx
+    } else {
+        "fili-tx".into()
+    };
     let quiet = |args: &[OsString]| {
-        Command::new(&tx).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+        Command::new(&tx)
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
     };
     if quiet(&[os("begin"), os(label)]) {
         let mut a = vec![os("made")];
@@ -435,7 +563,14 @@ fn size_of(p: &Path) -> String {
 
 fn notify(title: &str, body: &str, urgent: bool) {
     let _ = Command::new("notify-send")
-        .args(["-a", crate::about::ARCHIVE_NAME, "-u", if urgent { "critical" } else { "normal" }, title, body])
+        .args([
+            "-a",
+            crate::about::ARCHIVE_NAME,
+            "-u",
+            if urgent { "critical" } else { "normal" },
+            title,
+            body,
+        ])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
@@ -487,7 +622,14 @@ pub fn run_cli(args: &[String]) -> i32 {
     };
     if !done.is_empty() {
         if !quiet {
-            tx_made(&done, if compress { tr("Compress") } else { tr("Extract") });
+            tx_made(
+                &done,
+                if compress {
+                    tr("Compress")
+                } else {
+                    tr("Extract")
+                },
+            );
         }
         for p in &done {
             println!("{}", p.display());
@@ -504,7 +646,15 @@ pub fn run_cli(args: &[String]) -> i32 {
     for e in &errors {
         eprintln!("fili-archive: {e}");
         if !tty {
-            notify(if compress { tr("Compress failed") } else { tr("Extract failed") }, e, true);
+            notify(
+                if compress {
+                    tr("Compress failed")
+                } else {
+                    tr("Extract failed")
+                },
+                e,
+                true,
+            );
         }
     }
     if errors.is_empty() { 0 } else { 1 }
@@ -518,14 +668,21 @@ fn print_about() {
         (tr("Also known as"), "fili-archive".to_string()),
         (tr("Commands"), "archiveur, fili-archive".to_string()),
         (tr("Writes"), "zip, 7z, tar.gz, tar.xz, tar.zst".to_string()),
-        (tr("Reads"), "zip, 7z, rar, iso, tar.*, gz, xz, bz2, zst, cab, jar".to_string()),
+        (
+            tr("Reads"),
+            "zip, 7z, rar, iso, tar.*, gz, xz, bz2, zst, cab, jar".to_string(),
+        ),
         (tr("Default format"), default),
         (tr("Part of"), "Casier, Filigrane".to_string()),
         (tr("Built with"), "Rust".to_string()),
         (tr("Uses"), "tar, zip, 7z".to_string()),
     ];
     println!("{}", crate::about::ARCHIVE_NAME);
-    let width = rows.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0);
+    let width = rows
+        .iter()
+        .map(|(k, _)| k.chars().count())
+        .max()
+        .unwrap_or(0);
     for (k, v) in rows {
         println!("  {k:<width$}  {v}");
     }
@@ -536,7 +693,12 @@ mod tests {
     use super::*;
 
     fn tool(name: &str) -> bool {
-        Command::new(name).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok()
+        Command::new(name)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok()
     }
 
     fn work(tag: &str) -> PathBuf {
@@ -548,7 +710,10 @@ mod tests {
 
     #[test]
     fn splits_archive_extensions() {
-        assert_eq!(split_ext("photos.tar.gz"), Some(("photos".into(), "tar.gz")));
+        assert_eq!(
+            split_ext("photos.tar.gz"),
+            Some(("photos".into(), "tar.gz"))
+        );
         assert_eq!(split_ext("a.zip"), Some(("a".into(), "zip")));
         assert_eq!(split_ext(".zip"), None);
         assert_eq!(split_ext("notes.txt"), None);
@@ -571,15 +736,29 @@ mod tests {
         }
         let d = work("tar");
         fs::write(d.join("a.txt"), "alpha").unwrap();
-        let out = pack(&["-f".into(), "tar.gz".into(), d.join("a.txt").to_string_lossy().into_owned()]).unwrap();
+        let out = pack(&[
+            "-f".into(),
+            "tar.gz".into(),
+            d.join("a.txt").to_string_lossy().into_owned(),
+        ])
+        .unwrap();
         assert_eq!(out, vec![d.join("a.tar.gz")]);
         let into = d.join("out");
         fs::create_dir(&into).unwrap();
-        let (done, errors) = unpack(&["-o".into(), into.to_string_lossy().into_owned(), out[0].to_string_lossy().into_owned()]);
+        let (done, errors) = unpack(&[
+            "-o".into(),
+            into.to_string_lossy().into_owned(),
+            out[0].to_string_lossy().into_owned(),
+        ]);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(fs::read_to_string(&done[0]).unwrap(), "alpha");
         // a second pack never overwrites
-        let again = pack(&["-f".into(), "tar.gz".into(), d.join("a.txt").to_string_lossy().into_owned()]).unwrap();
+        let again = pack(&[
+            "-f".into(),
+            "tar.gz".into(),
+            d.join("a.txt").to_string_lossy().into_owned(),
+        ])
+        .unwrap();
         assert_eq!(again, vec![d.join("a 2.tar.gz")]);
         let _ = fs::remove_dir_all(d);
     }
@@ -592,7 +771,9 @@ mod tests {
         let d = work("zip");
         fs::create_dir(d.join("folder")).unwrap();
         fs::write(d.join("folder/b.txt"), "beta").unwrap();
-        let Ok(out) = pack(&[d.join("folder").to_string_lossy().into_owned()]) else { return }; // zip missing: 7z may still read
+        let Ok(out) = pack(&[d.join("folder").to_string_lossy().into_owned()]) else {
+            return;
+        }; // zip missing: 7z may still read
         assert_eq!(out, vec![d.join("folder.zip")]);
         fs::remove_dir_all(d.join("folder")).unwrap();
         let (done, errors) = unpack(&[out[0].to_string_lossy().into_owned()]);

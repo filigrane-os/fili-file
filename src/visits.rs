@@ -21,20 +21,28 @@ fn file() -> PathBuf {
 }
 
 pub fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 pub fn parse(text: &str) -> Vec<Visit> {
     text.lines()
         .filter_map(|l| {
             let mut f = l.splitn(3, '\t');
-            Some(Visit { count: f.next()?.parse().ok()?, last: f.next()?.parse().ok()?, path: f.next()?.to_string() })
+            Some(Visit {
+                count: f.next()?.parse().ok()?,
+                last: f.next()?.parse().ok()?,
+                path: f.next()?.to_string(),
+            })
         })
         .collect()
 }
 
 pub fn format(list: &[Visit]) -> String {
-    list.iter().map(|v| format!("{}\t{}\t{}\n", v.count, v.last, v.path)).collect()
+    list.iter()
+        .map(|v| format!("{}\t{}\t{}\n", v.count, v.last, v.path))
+        .collect()
 }
 
 // Weight: the number of visits, multiplied according to the age of the last one (hour ×4, day ×2, week ×0.5, older ×0.25)
@@ -58,16 +66,26 @@ pub fn bump(list: &mut Vec<Visit>, path: &str, now: i64) {
             v.count += 1;
             v.last = now;
         }
-        None => list.push(Visit { count: 1, last: now, path: path.to_string() }),
+        None => list.push(Visit {
+            count: 1,
+            last: now,
+            path: path.to_string(),
+        }),
     }
     if list.len() > KEEP {
-        list.sort_by(|a, b| score(b, now).total_cmp(&score(a, now)).then_with(|| b.last.cmp(&a.last)));
+        list.sort_by(|a, b| {
+            score(b, now)
+                .total_cmp(&score(a, now))
+                .then_with(|| b.last.cmp(&a.last))
+        });
         list.truncate(KEEP);
     }
 }
 
 pub fn load() -> Vec<Visit> {
-    std::fs::read_to_string(file()).map(|t| parse(&t)).unwrap_or_default()
+    std::fs::read_to_string(file())
+        .map(|t| parse(&t))
+        .unwrap_or_default()
 }
 
 pub fn record(path: &str) {
@@ -97,8 +115,15 @@ pub fn forget(path: &str) {
 // Folders that still exist, best ranked first
 pub fn ranked() -> Vec<Visit> {
     let t = now();
-    let mut list: Vec<Visit> = load().into_iter().filter(|v| std::path::Path::new(&v.path).is_dir()).collect();
-    list.sort_by(|a, b| score(b, t).total_cmp(&score(a, t)).then_with(|| b.last.cmp(&a.last)));
+    let mut list: Vec<Visit> = load()
+        .into_iter()
+        .filter(|v| std::path::Path::new(&v.path).is_dir())
+        .collect();
+    list.sort_by(|a, b| {
+        score(b, t)
+            .total_cmp(&score(a, t))
+            .then_with(|| b.last.cmp(&a.last))
+    });
     list
 }
 
@@ -115,7 +140,11 @@ mod tests {
         assert_eq!(l.iter().find(|v| v.path == "/a").map(|v| v.count), Some(2));
         let now = 1_000_000 + 30 * 86_400;
         // A visit from a minute ago comes before two visits a month old
-        let fresh = Visit { count: 1, last: now - 60, path: "/c".into() };
+        let fresh = Visit {
+            count: 1,
+            last: now - 60,
+            path: "/c".into(),
+        };
         assert!(score(&fresh, now) > score(&l[0], now));
         assert_eq!(parse(&format(&l)), l);
     }
@@ -127,7 +156,10 @@ mod tests {
         bump(&mut l, "/b", 1001);
         assert!(forget_in(&mut l, "/a"));
         assert!(!forget_in(&mut l, "/a"));
-        assert_eq!(l.iter().map(|v| v.path.as_str()).collect::<Vec<_>>(), vec!["/b"]);
+        assert_eq!(
+            l.iter().map(|v| v.path.as_str()).collect::<Vec<_>>(),
+            vec!["/b"]
+        );
         bump(&mut l, "/a", 2000);
         assert_eq!(l.iter().find(|v| v.path == "/a").map(|v| v.count), Some(1));
     }

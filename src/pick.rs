@@ -30,7 +30,17 @@ pub struct Pick {
     pub out: String,
 }
 
-const WITH_VALUE: [&str; 9] = ["--pick", "--title", "--name", "--folder", "--accept", "--filters", "--filter", "--out", "--kind"];
+const WITH_VALUE: [&str; 9] = [
+    "--pick",
+    "--title",
+    "--name",
+    "--folder",
+    "--accept",
+    "--filters",
+    "--filter",
+    "--out",
+    "--kind",
+];
 
 pub fn parse(args: &[String]) -> Option<Pick> {
     let mut p = Pick::default();
@@ -78,7 +88,9 @@ fn parse_filters(json: &str) -> Vec<Filter> {
     let mut rest = json;
     while let Some(i) = rest.find("{\"name\":") {
         rest = &rest[i + 8..];
-        let Some((name, after)) = read_string(rest) else { break };
+        let Some((name, after)) = read_string(rest) else {
+            break;
+        };
         let end = after.find('}').unwrap_or(after.len());
         let body = &after[..end];
         let mut patterns = Vec::new();
@@ -86,7 +98,11 @@ fn parse_filters(json: &str) -> Vec<Filter> {
             if let Some(j) = body.find(key) {
                 let mut s = &body[j + key.len()..];
                 while let Some((v, tail)) = read_string(s) {
-                    patterns.push(if is_glob { Pattern::Glob(v) } else { Pattern::Mime(v) });
+                    patterns.push(if is_glob {
+                        Pattern::Glob(v)
+                    } else {
+                        Pattern::Mime(v)
+                    });
                     s = tail.trim_start_matches(',');
                     if s.starts_with(']') {
                         break;
@@ -157,16 +173,33 @@ mod tests {
 
     #[test]
     fn parses_arguments() {
-        let p = parse(&args("--pick save --title Enregistrer --name a.txt --multiple --out /tmp/x --filter 1")).unwrap();
-        assert_eq!((p.kind.as_str(), p.title.as_str(), p.name.as_str(), p.multiple, p.filter), ("save", "Enregistrer", "a.txt", true, 1));
+        let p = parse(&args(
+            "--pick save --title Enregistrer --name a.txt --multiple --out /tmp/x --filter 1",
+        ))
+        .unwrap();
+        assert_eq!(
+            (
+                p.kind.as_str(),
+                p.title.as_str(),
+                p.name.as_str(),
+                p.multiple,
+                p.filter
+            ),
+            ("save", "Enregistrer", "a.txt", true, 1)
+        );
         assert!(parse(&args("/tmp")).is_none());
-        assert_eq!(positional(&args("--pick open --out /tmp/x /home")).as_deref(), Some("/home"));
+        assert_eq!(
+            positional(&args("--pick open --out /tmp/x /home")).as_deref(),
+            Some("/home")
+        );
         assert_eq!(positional(&args("--pick open --out /tmp/x")), None);
     }
 
     #[test]
     fn parses_filters_and_matches() {
-        let f = parse_filters(r#"[{"name":"Images","globs":["*.PNG","*.jpg"],"mimes":["image/*"]},{"name":"Tous","globs":["*"],"mimes":[]}]"#);
+        let f = parse_filters(
+            r#"[{"name":"Images","globs":["*.PNG","*.jpg"],"mimes":["image/*"]},{"name":"Tous","globs":["*"],"mimes":[]}]"#,
+        );
         assert_eq!(f.len(), 2);
         assert_eq!(f[0].name, "Images");
         assert!(f[0].matches("photo.png", None) && f[0].matches("x.JPG", None));

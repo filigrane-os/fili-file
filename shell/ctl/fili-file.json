@@ -115,6 +115,11 @@
       "keys": "Space"
     },
     {
+      "name": "print",
+      "label": "Print…",
+      "keys": "Ctrl+P"
+    },
+    {
       "name": "share",
       "label": "Share…"
     },

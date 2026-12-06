@@ -30,19 +30,27 @@ impl Entry {
 
 pub fn entry(path: &Path) -> Option<Entry> {
     // A link takes the type of its target (link to a folder = folder); broken link: the link itself
-    let m = fs::metadata(path).or_else(|_| fs::symlink_metadata(path)).ok()?;
+    let m = fs::metadata(path)
+        .or_else(|_| fs::symlink_metadata(path))
+        .ok()?;
     Some(build(path, &m))
 }
 
 fn build(path: &Path, m: &fs::Metadata) -> Entry {
-    let name = path.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned());
+    let name = path
+        .file_name()
+        .map_or("/".into(), |n| n.to_string_lossy().into_owned());
     Entry {
         path: path.to_string_lossy().into_owned(),
         is_dir: m.is_dir(),
         size: m.len(),
         mtime: m.mtime(),
         exec: m.is_file() && m.permissions().mode() & 0o111 != 0,
-        created: m.created().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(m.mtime(), |d| d.as_secs() as i64),
+        created: m
+            .created()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(m.mtime(), |d| d.as_secs() as i64),
         mode: m.permissions().mode() & 0o777,
         uid: m.uid(),
         kind: crate::icons::kind(&name, m.is_dir()),
@@ -130,7 +138,9 @@ pub fn owner(uid: u32) -> String {
     let name = if p.is_null() {
         uid.to_string()
     } else {
-        unsafe { std::ffi::CStr::from_ptr((*p).pw_name) }.to_string_lossy().into_owned()
+        unsafe { std::ffi::CStr::from_ptr((*p).pw_name) }
+            .to_string_lossy()
+            .into_owned()
     };
     cache.push((uid, name.clone()));
     name
@@ -138,7 +148,11 @@ pub fn owner(uid: u32) -> String {
 
 // Permissions in the style of ls: rwxr-xr-x
 pub fn permissions(mode: u32) -> String {
-    "rwxrwxrwx".chars().enumerate().map(|(i, c)| if mode & (0o400 >> i) != 0 { c } else { '-' }).collect()
+    "rwxrwxrwx"
+        .chars()
+        .enumerate()
+        .map(|(i, c)| if mode & (0o400 >> i) != 0 { c } else { '-' })
+        .collect()
 }
 
 // Natural order: ignoring case and accents, numbers compared by value ("photo 2" before "photo 10")
@@ -282,7 +296,8 @@ pub fn slow_mounts(mountinfo: &str) -> Vec<PathBuf> {
         .filter_map(|l| {
             let (left, right) = l.split_once(" - ")?;
             let fstype = right.split(' ').next()?;
-            let slow = fstype.starts_with("fuse.") || matches!(fstype, "nfs" | "nfs4" | "cifs" | "smb3" | "9p" | "davfs");
+            let slow = fstype.starts_with("fuse.")
+                || matches!(fstype, "nfs" | "nfs4" | "cifs" | "smb3" | "9p" | "davfs");
             if !slow {
                 return None;
             }
@@ -310,7 +325,13 @@ pub fn walk(root: &Path, hidden: bool, cap: usize, emit: impl FnMut(Vec<Entry>) 
     walk_with(root, hidden, cap, &mounts, emit);
 }
 
-pub fn walk_with(root: &Path, hidden: bool, cap: usize, mounts: &[PathBuf], emit: impl FnMut(Vec<Entry>) -> bool + Send) {
+pub fn walk_with(
+    root: &Path,
+    hidden: bool,
+    cap: usize,
+    mounts: &[PathBuf],
+    emit: impl FnMut(Vec<Entry>) -> bool + Send,
+) {
     use std::sync::{
         Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
@@ -318,15 +339,25 @@ pub fn walk_with(root: &Path, hidden: bool, cap: usize, mounts: &[PathBuf], emit
     use std::time::{Duration, Instant};
     // Slow mounts the search does not enter: the ones strictly below root. Inside a slow mount, the user asked
     // for it: walk it, gently (two readers instead of one per core).
-    let skip: Vec<&PathBuf> = mounts.iter().filter(|m| m.starts_with(root) && m.as_path() != root).collect();
+    let skip: Vec<&PathBuf> = mounts
+        .iter()
+        .filter(|m| m.starts_with(root) && m.as_path() != root)
+        .collect();
     let root_slow = mounts.iter().any(|m| root.starts_with(m));
-    let threads = if root_slow { 2 } else { std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 6)) };
+    let threads = if root_slow {
+        2
+    } else {
+        std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 6))
+    };
 
     struct Shared {
         queue: std::collections::VecDeque<PathBuf>,
         busy: usize,
     }
-    let shared = Mutex::new(Shared { queue: std::collections::VecDeque::from([PathBuf::new()]), busy: 0 });
+    let shared = Mutex::new(Shared {
+        queue: std::collections::VecDeque::from([PathBuf::new()]),
+        busy: 0,
+    });
     let wake = Condvar::new();
     let emit = Mutex::new(emit);
     let total = AtomicUsize::new(0);
@@ -371,7 +402,11 @@ pub fn walk_with(root: &Path, hidden: bool, cap: usize, mounts: &[PathBuf], emit
                             let sub = rel.join(&name);
                             let full = root.join(&sub);
                             let is_dir = d.file_type().is_ok_and(|t| t.is_dir());
-                            if is_dir && (hidden || !name.starts_with('.')) && !skipped_dir(&name, &dir) && !skip.iter().any(|m| m.as_path() == full) {
+                            if is_dir
+                                && (hidden || !name.starts_with('.'))
+                                && !skipped_dir(&name, &dir)
+                                && !skip.iter().any(|m| m.as_path() == full)
+                            {
                                 subs.push(sub.clone());
                             }
                             batch.push(Entry {
@@ -390,7 +425,9 @@ pub fn walk_with(root: &Path, hidden: bool, cap: usize, mounts: &[PathBuf], emit
                     }
                     let n = total.fetch_add(batch.len(), SeqCst) + batch.len();
                     // The first results show quickly, then bigger batches
-                    if batch.len() >= 3000 || (!batch.is_empty() && last.elapsed() > Duration::from_millis(60)) {
+                    if batch.len() >= 3000
+                        || (!batch.is_empty() && last.elapsed() > Duration::from_millis(60))
+                    {
                         flush(&mut batch);
                         last = Instant::now();
                     }
@@ -457,7 +494,14 @@ fn local(t: i64) -> (i32, i32, i32, i32, i32, i32) {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     let t = t as libc::time_t;
     unsafe { libc::localtime_r(&t, &mut tm) };
-    (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_yday)
+    (
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_yday,
+    )
 }
 
 // "Today, 14:32", "Yesterday, 09:10", otherwise the date in the order of the language (catalog)
@@ -471,19 +515,27 @@ pub fn date(t: i64, now: i64) -> String {
     } else if (y, yd) == (py, pyd) {
         trf("Yesterday, %1", &[&hm])
     } else {
-        trf("%1-%2-%3 %4", &[&y, &format!("{mo:02}"), &format!("{d:02}"), &hm])
+        trf(
+            "%1-%2-%3 %4",
+            &[&y, &format!("{mo:02}"), &format!("{d:02}"), &hm],
+        )
     }
 }
 
 pub fn count(n: usize) -> String {
-    if n == 1 { trf("%1 item", &[&n]) } else { trf("%1 items", &[&n]) }
+    if n == 1 {
+        trf("%1 item", &[&n])
+    } else {
+        trf("%1 items", &[&n])
+    }
 }
 
 // Free space of the file system that contains dir
 pub fn free(dir: &Path) -> Option<u64> {
     let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0).then(|| s.f_bavail as u64 * s.f_frsize as u64)
+    (unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0)
+        .then(|| s.f_bavail as u64 * s.f_frsize as u64)
 }
 
 pub fn error(e: &io::Error) -> String {
@@ -500,7 +552,18 @@ mod tests {
     use super::*;
 
     fn e(name: &str, is_dir: bool, size: u64, mtime: i64) -> Entry {
-        Entry { name: name.into(), path: format!("/x/{name}"), is_dir, size, mtime, exec: false, created: mtime, mode: 0o644, uid: 0, kind: String::new() }
+        Entry {
+            name: name.into(),
+            path: format!("/x/{name}"),
+            is_dir,
+            size,
+            mtime,
+            exec: false,
+            created: mtime,
+            mode: 0o644,
+            uid: 0,
+            kind: String::new(),
+        }
     }
 
     fn names(v: &[Entry]) -> Vec<&str> {
@@ -511,12 +574,20 @@ mod tests {
     fn natural_order() {
         let mut v = vec!["photo 10", "Photo 2", "école", "Zèbre", "a", "photo 02b"];
         v.sort_by(|a, b| natural(a, b));
-        assert_eq!(v, ["a", "école", "Photo 2", "photo 02b", "photo 10", "Zèbre"]);
+        assert_eq!(
+            v,
+            ["a", "école", "Photo 2", "photo 02b", "photo 10", "Zèbre"]
+        );
     }
 
     #[test]
     fn sort_mixes_folders_and_files() {
-        let mut v = vec![e("b.txt", false, 5, 3), e("Z", true, 4096, 1), e("a.txt", false, 50, 2), e("c", true, 0, 9)];
+        let mut v = vec![
+            e("b.txt", false, 5, 3),
+            e("Z", true, 4096, 1),
+            e("a.txt", false, 50, 2),
+            e("c", true, 0, 9),
+        ];
         sort(&mut v, Key::Name, false);
         assert_eq!(names(&v), ["a.txt", "b.txt", "c", "Z"]);
         sort(&mut v, Key::Name, true);
@@ -600,7 +671,10 @@ mod walk_tests {
         });
         let _ = fs::remove_dir_all(&root);
         let names: Vec<_> = all.iter().map(|e| e.name.clone()).collect();
-        assert!(names.contains(&"a/b/c/d/target.txt".to_string()), "{names:?}");
+        assert!(
+            names.contains(&"a/b/c/d/target.txt".to_string()),
+            "{names:?}"
+        );
     }
 
     fn tree(tag: &str, dirs: &[&str]) -> PathBuf {
@@ -625,13 +699,25 @@ mod walk_tests {
 
     #[test]
     fn walk_lists_but_does_not_enter_skipped_folders() {
-        let root = tree("skip", &["src", "node_modules/dep", "proj/target", "plain/target"]);
+        let root = tree(
+            "skip",
+            &["src", "node_modules/dep", "proj/target", "plain/target"],
+        );
         fs::write(root.join("proj/Cargo.toml"), "").unwrap();
         let n = names(&root, &[]);
         let _ = fs::remove_dir_all(&root);
-        assert!(n.contains(&"node_modules".to_string()) && !n.contains(&"node_modules/dep".to_string()), "{n:?}");
-        assert!(n.contains(&"proj/target".to_string()) && !n.contains(&"proj/target/f.txt".to_string()), "{n:?}");
-        assert!(n.contains(&"plain/target/f.txt".to_string()), "a target folder without Cargo.toml is walked: {n:?}");
+        assert!(
+            n.contains(&"node_modules".to_string()) && !n.contains(&"node_modules/dep".to_string()),
+            "{n:?}"
+        );
+        assert!(
+            n.contains(&"proj/target".to_string()) && !n.contains(&"proj/target/f.txt".to_string()),
+            "{n:?}"
+        );
+        assert!(
+            n.contains(&"plain/target/f.txt".to_string()),
+            "a target folder without Cargo.toml is walked: {n:?}"
+        );
         assert!(n.contains(&"src/f.txt".to_string()));
     }
 
@@ -643,9 +729,15 @@ mod walk_tests {
         let inside = names(&mount, std::slice::from_ref(&mount));
         let within = names(&root.join("cloud/deep"), std::slice::from_ref(&mount));
         let _ = fs::remove_dir_all(&root);
-        assert!(below.contains(&"cloud".to_string()) && !below.contains(&"cloud/f.txt".to_string()), "{below:?}");
+        assert!(
+            below.contains(&"cloud".to_string()) && !below.contains(&"cloud/f.txt".to_string()),
+            "{below:?}"
+        );
         assert!(below.contains(&"local/f.txt".to_string()));
-        assert!(inside.contains(&"deep/f.txt".to_string()), "searching from the mount point itself walks it: {inside:?}");
+        assert!(
+            inside.contains(&"deep/f.txt".to_string()),
+            "searching from the mount point itself walks it: {inside:?}"
+        );
         assert!(within.contains(&"f.txt".to_string()), "{within:?}");
     }
 
@@ -655,7 +747,13 @@ mod walk_tests {
                     46 34 0:44 / /mnt/nas\\040share rw - cifs //nas/share rw\n\
                     47 34 8:1 / /home rw - btrfs /dev/sda1 rw\n\
                     48 34 0:45 / /srv/nfs rw - nfs4 host:/x rw\n";
-        assert_eq!(slow_mounts(info), vec![PathBuf::from("/home/ana/iCloud"), PathBuf::from("/mnt/nas share"), PathBuf::from("/srv/nfs")]);
+        assert_eq!(
+            slow_mounts(info),
+            vec![
+                PathBuf::from("/home/ana/iCloud"),
+                PathBuf::from("/mnt/nas share"),
+                PathBuf::from("/srv/nfs")
+            ]
+        );
     }
 }
-
