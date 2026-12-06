@@ -25,7 +25,9 @@ type Options = HashMap<String, OwnedValue>;
 type Reply = (u32, HashMap<String, OwnedValue>);
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn value<T: TryFrom<Value<'static>>>(o: &Options, key: &str) -> Option<T> {
@@ -63,8 +65,19 @@ fn filters_json(o: &Options) -> (String, Vec<String>) {
     let body: Vec<String> = list
         .iter()
         .map(|(name, pats)| {
-            let part = |kind: u32| pats.iter().filter(|(k, _)| *k == kind).map(|(_, p)| json(p)).collect::<Vec<_>>().join(",");
-            format!("{{\"name\":{},\"globs\":[{}],\"mimes\":[{}]}}", json(name), part(0), part(1))
+            let part = |kind: u32| {
+                pats.iter()
+                    .filter(|(k, _)| *k == kind)
+                    .map(|(_, p)| json(p))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            format!(
+                "{{\"name\":{},\"globs\":[{}],\"mimes\":[{}]}}",
+                json(name),
+                part(0),
+                part(1)
+            )
         })
         .collect();
     (format!("[{}]", body.join(",")), names)
@@ -80,9 +93,17 @@ fn run(kind: &str, title: &str, o: &Options) -> Reply {
 
 fn pick(kind: &str, title: &str, o: &Options) -> Reply {
     let cancelled = (1, HashMap::new());
-    let Ok(exe) = std::env::current_exe() else { return cancelled };
-    let dir = std::env::var("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
-    let out = dir.join(format!("fili-file-pick-{}-{}.txt", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)));
+    let Ok(exe) = std::env::current_exe() else {
+        return cancelled;
+    };
+    let dir = std::env::var("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let out = dir.join(format!(
+        "fili-file-pick-{}-{}.txt",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::SeqCst)
+    ));
     let _ = std::fs::remove_file(&out);
     let save_files: Vec<String> = value::<Vec<Vec<u8>>>(o, "files")
         .unwrap_or_default()
@@ -90,7 +111,12 @@ fn pick(kind: &str, title: &str, o: &Options) -> Reply {
         .filter_map(|b| String::from_utf8(b).ok())
         .map(|s| s.trim_end_matches('\0').to_string())
         .collect();
-    let mut args: Vec<String> = vec!["--out".into(), out.to_string_lossy().into_owned(), "--title".into(), title.into()];
+    let mut args: Vec<String> = vec![
+        "--out".into(),
+        out.to_string_lossy().into_owned(),
+        "--title".into(),
+        title.into(),
+    ];
     // Save existing files in a folder: choosing a folder
     let (mode, directory) = match kind {
         "save_files" => ("open", true),
@@ -129,13 +155,22 @@ fn pick(kind: &str, title: &str, o: &Options) -> Reply {
             args.extend(["--filter".into(), i.to_string()]);
         }
     }
-    let ran = Command::new(exe).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let ran = Command::new(exe)
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     let text = std::fs::read_to_string(&out).unwrap_or_default();
     let _ = std::fs::remove_file(&out);
     if ran.is_err() {
         return cancelled;
     }
-    let mut paths: Vec<String> = text.lines().filter(|l| !l.is_empty()).map(String::from).collect();
+    let mut paths: Vec<String> = text
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
     // First line "# filter N": the chosen filter (not used by the portal), to remove from the paths
     if paths.first().is_some_and(|l| l.starts_with("# filter ")) {
         paths.remove(0);
@@ -145,9 +180,15 @@ fn pick(kind: &str, title: &str, o: &Options) -> Reply {
     }
     if kind == "save_files" {
         let base = paths[0].clone();
-        paths = save_files.iter().map(|f| format!("{}/{f}", base.trim_end_matches('/'))).collect();
+        paths = save_files
+            .iter()
+            .map(|f| format!("{}/{f}", base.trim_end_matches('/')))
+            .collect();
     }
-    let uris: Vec<String> = paths.iter().map(|p| format!("file://{}", crate::ops::encode(p))).collect();
+    let uris: Vec<String> = paths
+        .iter()
+        .map(|p| format!("file://{}", crate::ops::encode(p)))
+        .collect();
     let mut results = HashMap::new();
     if let Ok(v) = OwnedValue::try_from(Value::from(uris)) {
         results.insert("uris".to_string(), v);
@@ -164,15 +205,36 @@ impl Chooser {
         3
     }
 
-    fn open_file(&self, _handle: OwnedObjectPath, _app_id: &str, _parent_window: &str, title: &str, options: Options) -> Reply {
+    fn open_file(
+        &self,
+        _handle: OwnedObjectPath,
+        _app_id: &str,
+        _parent_window: &str,
+        title: &str,
+        options: Options,
+    ) -> Reply {
         run("open", title, &options)
     }
 
-    fn save_file(&self, _handle: OwnedObjectPath, _app_id: &str, _parent_window: &str, title: &str, options: Options) -> Reply {
+    fn save_file(
+        &self,
+        _handle: OwnedObjectPath,
+        _app_id: &str,
+        _parent_window: &str,
+        title: &str,
+        options: Options,
+    ) -> Reply {
         run("save", title, &options)
     }
 
-    fn save_files(&self, _handle: OwnedObjectPath, _app_id: &str, _parent_window: &str, title: &str, options: Options) -> Reply {
+    fn save_files(
+        &self,
+        _handle: OwnedObjectPath,
+        _app_id: &str,
+        _parent_window: &str,
+        title: &str,
+        options: Options,
+    ) -> Reply {
         run("save_files", title, &options)
     }
 }
@@ -182,9 +244,17 @@ struct FileManager;
 
 impl FileManager {
     fn launch(&self, uris: &[String], extra: &[&str]) {
-        let Ok(exe) = std::env::current_exe() else { return };
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
         for uri in uris.iter().filter(|u| u.starts_with("file://")) {
-            let child = Command::new(&exe).args(extra).arg(uri).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            let child = Command::new(&exe)
+                .args(extra)
+                .arg(uri)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
             if let Ok(mut child) = child {
                 std::thread::spawn(move || child.wait());
             }
@@ -223,7 +293,11 @@ pub fn serve() -> zbus::Result<()> {
         if !BUSY.load(Ordering::SeqCst) && idle > IDLE.as_secs() {
             return Ok(());
         }
-        let wait = if BUSY.load(Ordering::SeqCst) { IDLE.as_secs() } else { (IDLE.as_secs() + 1).saturating_sub(idle).max(1) };
+        let wait = if BUSY.load(Ordering::SeqCst) {
+            IDLE.as_secs()
+        } else {
+            (IDLE.as_secs() + 1).saturating_sub(idle).max(1)
+        };
         std::thread::sleep(Duration::from_secs(wait));
     }
 }
@@ -234,18 +308,30 @@ mod tests {
 
     #[test]
     fn filters_to_json() {
-        let list: Vec<(String, Vec<(u32, String)>)> = vec![("Images".into(), vec![(0, "*.png".into()), (1, "image/*".into())])];
+        let list: Vec<(String, Vec<(u32, String)>)> = vec![(
+            "Images".into(),
+            vec![(0, "*.png".into()), (1, "image/*".into())],
+        )];
         let mut o = Options::new();
-        o.insert("filters".into(), OwnedValue::try_from(Value::from(list)).unwrap());
+        o.insert(
+            "filters".into(),
+            OwnedValue::try_from(Value::from(list)).unwrap(),
+        );
         let (j, names) = filters_json(&o);
-        assert_eq!(j, r#"[{"name":"Images","globs":["*.png"],"mimes":["image/*"]}]"#);
+        assert_eq!(
+            j,
+            r#"[{"name":"Images","globs":["*.png"],"mimes":["image/*"]}]"#
+        );
         assert_eq!(names, ["Images"]);
     }
 
     #[test]
     fn byte_paths() {
         let mut o = Options::new();
-        o.insert("current_folder".into(), OwnedValue::try_from(Value::from(b"/home/x\0".to_vec())).unwrap());
+        o.insert(
+            "current_folder".into(),
+            OwnedValue::try_from(Value::from(b"/home/x\0".to_vec())).unwrap(),
+        );
         assert_eq!(path(&o, "current_folder").as_deref(), Some("/home/x"));
         assert_eq!(path(&o, "absent"), None);
     }

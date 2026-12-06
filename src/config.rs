@@ -1,8 +1,8 @@
 // Settings of fili-file: ~/.config/filigrane/fili-file.toml (flat keys `key = value`, no dependency).
 // The defaults live here (the theme keys are read by the kit, fili_ui::theme); the file is optional. State changed by hand (view, columns) stays in
 // ~/.local/state/filigrane/ and takes precedence over the config.
-pub use fili_ui::theme::json_str;
 use fili_ui::theme as kit;
+pub use fili_ui::theme::json_str;
 use std::env;
 use std::path::PathBuf;
 
@@ -10,22 +10,34 @@ const APP: &str = "fili-file";
 
 #[derive(Debug, PartialEq)]
 pub struct Config {
-    pub view: Option<String>,    // "list" | "grid"
+    pub view: Option<String>, // "list" | "grid"
     pub show_hidden: bool,
-    pub window_buttons: bool,    // close and window-actions buttons at the right of the toolbar
-    pub sort: i32,               // index into fs::Key
+    pub window_buttons: bool, // close and window-actions buttons at the right of the toolbar
+    pub sort: i32,            // index into fs::Key
     pub sort_desc: bool,
-    pub columns: Option<String>, // "size,modified"
-    pub start: Option<String>,   // folder opened when started without an argument
+    pub columns: Option<String>,     // "size,modified"
+    pub start: Option<String>,       // folder opened when started without an argument
     pub icon_theme: Option<String>, // freedesktop icon theme; default: the desktop's (see icon_theme.rs)
     pub folder_icon: Option<String>, // icon name for every folder; default: the theme's X-Fili-FolderIcon, else "folder"
-    pub file_icon: Option<String>,   // icon name for every regular file; default: the theme's X-Fili-FileIcon, else by type
-    pub resident: bool,          // keep a spare window loaded in the background so that Casier opens at once (see spare.rs)
+    pub file_icon: Option<String>, // icon name for every regular file; default: the theme's X-Fili-FileIcon, else by type
+    pub resident: bool, // keep a spare window loaded in the background so that Casier opens at once (see spare.rs)
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { view: None, show_hidden: false, window_buttons: true, sort: 2, sort_desc: true, columns: None, start: None, icon_theme: None, folder_icon: None, file_icon: None, resident: false }
+        Config {
+            view: None,
+            show_hidden: false,
+            window_buttons: true,
+            sort: 2,
+            sort_desc: true,
+            columns: None,
+            start: None,
+            icon_theme: None,
+            folder_icon: None,
+            file_icon: None,
+            resident: false,
+        }
     }
 }
 
@@ -69,14 +81,27 @@ pub fn parse(text: &str) -> Config {
         if in_section {
             continue;
         }
-        let Some((k, v)) = line.split_once('=') else { continue };
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
         let v = v.trim().trim_matches('"').trim();
         match k.trim() {
             "view" if v == "list" || v == "grid" => c.view = Some(v.into()),
             "show_hidden" => c.show_hidden = v == "true",
             "window_buttons" => c.window_buttons = v != "false",
             "sort" => {
-                if let Some(i) = ["name", "size", "date", "kind", "created", "permissions", "owner"].iter().position(|n| *n == v) {
+                if let Some(i) = [
+                    "name",
+                    "size",
+                    "date",
+                    "kind",
+                    "created",
+                    "permissions",
+                    "owner",
+                ]
+                .iter()
+                .position(|n| *n == v)
+                {
                     c.sort = i as i32;
                 }
             }
@@ -109,12 +134,19 @@ fn strip_comment(line: &str) -> &str {
 // Tone [dark, dark bright, light, light bright] of an accent name, `default` if the name is unknown
 pub fn accent_tone(name: &str) -> Vec<String> {
     let tones = kit::Layers::load(Some(APP)).accents();
-    tones.get(name).or_else(|| tones.get("default")).cloned().unwrap_or_default()
+    tones
+        .get(name)
+        .or_else(|| tones.get("default"))
+        .cloned()
+        .unwrap_or_default()
 }
 
 // Neutral colour of the theme in use for a mode (its secondary text), None when it has none
 pub fn neutral(light: bool) -> Option<String> {
-    kit::resolve(Some(APP), if light { "light" } else { "dark" }, "default").get("text_secondary").filter(|c| kit::valid_color(c)).cloned()
+    kit::resolve(Some(APP), if light { "light" } else { "dark" }, "default")
+        .get("text_secondary")
+        .filter(|c| kit::valid_color(c))
+        .cloned()
 }
 
 // Theme merged by the kit's reader: the application's file over theme.toml over the theme in use ([theme] base)
@@ -135,33 +167,84 @@ mod tests {
         let flag = |f: &str| vec!["/path".to_string(), f.to_string()];
         assert!(header_layers("", "", &none));
         assert!(!header_layers("[window]\nheader = false\n", "", &none));
-        assert!(header_layers("[window]\nheader = false\n", "[window]\nheader = true # on\n", &none));
+        assert!(header_layers(
+            "[window]\nheader = false\n",
+            "[window]\nheader = true # on\n",
+            &none
+        ));
         assert!(!header_layers("", "[window]\nheader = \"false\"\n", &none));
-        assert!(header_layers("[window]\nheader = false\n", "", &flag("--header")));
-        assert!(!header_layers("", "[window]\nheader = true\n", &flag("--no-header")));
+        assert!(header_layers(
+            "[window]\nheader = false\n",
+            "",
+            &flag("--header")
+        ));
+        assert!(!header_layers(
+            "",
+            "[window]\nheader = true\n",
+            &flag("--no-header")
+        ));
         assert!(header_layers("[window]\nheader = maybe\n", "", &none));
         // The footer is independent of the header
-        assert!(!window_layers("footer", "[window]\nfooter = false\n", "", &none));
-        assert!(window_layers("header", "[window]\nfooter = false\n", "", &none));
-        assert!(!window_layers("footer", "", "", &["--no-footer".to_string()]));
-        assert!(window_layers("footer", "[window]\nfooter = false\n", "", &["--footer".to_string()]));
+        assert!(!window_layers(
+            "footer",
+            "[window]\nfooter = false\n",
+            "",
+            &none
+        ));
+        assert!(window_layers(
+            "header",
+            "[window]\nfooter = false\n",
+            "",
+            &none
+        ));
+        assert!(!window_layers(
+            "footer",
+            "",
+            "",
+            &["--no-footer".to_string()]
+        ));
+        assert!(window_layers(
+            "footer",
+            "[window]\nfooter = false\n",
+            "",
+            &["--footer".to_string()]
+        ));
     }
 
     #[test]
     fn example_file_documents_every_setting() {
         let example = include_str!("../fili-file.toml");
         assert_eq!(parse(example), Config::default());
-        for key in ["view", "show_hidden", "sort", "sort_desc", "window_buttons", "columns", "start", "icon_theme", "folder_icon", "file_icon"] {
-            assert!(example.contains(&format!("\n# {key} = ")), "setting {key} is missing from fili-file.toml");
+        for key in [
+            "view",
+            "show_hidden",
+            "sort",
+            "sort_desc",
+            "window_buttons",
+            "columns",
+            "start",
+            "icon_theme",
+            "folder_icon",
+            "file_icon",
+        ] {
+            assert!(
+                example.contains(&format!("\n# {key} = ")),
+                "setting {key} is missing from fili-file.toml"
+            );
         }
         for (key, _) in fili_ui::theme::KEYS {
-            assert!(example.contains(&format!("\n# {key} = ")), "theme key {key} is missing from fili-file.toml");
+            assert!(
+                example.contains(&format!("\n# {key} = ")),
+                "theme key {key} is missing from fili-file.toml"
+            );
         }
     }
 
     #[test]
     fn parses_settings() {
-        let c = parse("# x\nview = \"grid\"\nshow_hidden = true # yes\nwindow_buttons = false\nsort = \"size\"\nsort_desc = false\ncolumns = \"size, kind\"\nstart = \"~/Documents\"\nicon_theme = \"Papirus\"\nfolder_icon = \"folder-blue\"\nfile_icon = \"text-x-generic\"\nresident = true\nbad\nview2 = 1\n");
+        let c = parse(
+            "# x\nview = \"grid\"\nshow_hidden = true # yes\nwindow_buttons = false\nsort = \"size\"\nsort_desc = false\ncolumns = \"size, kind\"\nstart = \"~/Documents\"\nicon_theme = \"Papirus\"\nfolder_icon = \"folder-blue\"\nfile_icon = \"text-x-generic\"\nresident = true\nbad\nview2 = 1\n",
+        );
         assert_eq!(
             c,
             Config {
@@ -183,8 +266,13 @@ mod tests {
 
     #[test]
     fn theme_keys_do_not_leak_into_settings() {
-        assert_eq!(parse("[theme]\nview = \"grid\"\n[theme.dark]\nstart = \"/x\"\n"), Config::default());
-        assert_eq!(parse("view = \"grid\"\n[theme]\nsize = 14\n").view, Some("grid".into()));
+        assert_eq!(
+            parse("[theme]\nview = \"grid\"\n[theme.dark]\nstart = \"/x\"\n"),
+            Config::default()
+        );
+        assert_eq!(
+            parse("view = \"grid\"\n[theme]\nsize = 14\n").view,
+            Some("grid".into())
+        );
     }
-
 }

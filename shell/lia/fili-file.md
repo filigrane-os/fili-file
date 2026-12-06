@@ -7,6 +7,7 @@ Casier is the file manager. Its window is commanded with `fili-file ctl [--pid P
 - Fast path: for a named file or folder, go straight to `fili-tx`, no need to open the window or read its state. `ctl actions` only when you do not know an action name.
 
 Files
+- Printing: `fili-file ctl action print` opens the Print panel for the selected files (a panel per file, folders skipped); the user chooses the printer and confirms.
 - A change to files (rename, move, trash, copy, new folder, batch) goes through `fili-tx` (`mv -` for a batch on standard input, `trash`, `mkdir`, `cp`), never `mv`/`rm`/`cp` alone. Compress and extract with `fili-archive pack|unpack`. When the user watches the window, prefer `fili-file ctl action NAME` for a single action: Casier shows the result and can undo it itself.
 - Searching and reading stay in the shell (`fd`, `rg`, `find`, `file`, `du`), read-only, and bounded: never `find /` or a recursive listing of the whole home.
 - Never empty the Trash, never touch `~/.ssh`, `/etc`, other volumes or hidden folders unless the user names them.

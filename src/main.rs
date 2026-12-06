@@ -3,25 +3,26 @@
 // Links the Fili.UI QML module (shared controls) and its initializer into the binary
 use fili_ui as _;
 
-mod process_name;
 mod about;
 mod appearance;
-mod archive;
 mod apps;
+mod archive;
 mod bridge;
 mod config;
 mod context;
 mod creds;
 mod discover;
 mod fs;
-mod icon_theme;
 #[allow(dead_code)]
 mod i18n;
+mod icon_theme;
 mod icons;
 mod logs;
 mod ops;
 mod pick;
 mod portal;
+mod print;
+mod process_name;
 mod spare;
 mod state;
 mod tools;
@@ -38,7 +39,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     // Archiveur (see archive.rs): `fili-archive` and `archiveur` are other names of this binary, and `fili-file archive ...`
     // does the same. It runs before Qt starts.
-    let name = args.first().and_then(|a| std::path::Path::new(a).file_name()).map(|n| n.to_string_lossy().into_owned());
+    let name = args
+        .first()
+        .and_then(|a| std::path::Path::new(a).file_name())
+        .map(|n| n.to_string_lossy().into_owned());
     if matches!(name.as_deref(), Some("fili-archive" | "archiveur")) {
         std::process::exit(archive::run_cli(&args[1..]));
     }
@@ -101,11 +105,20 @@ fn main() {
     }
     // The log of the window (Debug panel, View > Debug Logs): ~/.local/state/filigrane/logs/fili-file.log, panics and QML
     // errors become incidents (fili-incident)
-    logs::init("fili-file", "filigrane-os/fili-file", option_env!("FILI_FILE_GIT").unwrap_or(env!("CARGO_PKG_VERSION")), config::incidents_on());
+    logs::init(
+        "fili-file",
+        "filigrane-os/fili-file",
+        option_env!("FILI_FILE_GIT").unwrap_or(env!("CARGO_PKG_VERSION")),
+        config::incidents_on(),
+    );
     logs::capture_qt();
     let mut app = QGuiApplication::new();
     // Wayland app-id (niri rules, fili-file.desktop)
-    QGuiApplication::set_desktop_file_name(&QString::from(if pick::get().is_some() { "fili-file-picker" } else { "fili-file" }));
+    QGuiApplication::set_desktop_file_name(&QString::from(if pick::get().is_some() {
+        "fili-file-picker"
+    } else {
+        "fili-file"
+    }));
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // Development (`make run`): the QML is read from the source folders instead of the binary, so a change of a .qml file
@@ -148,8 +161,15 @@ mod tests {
             }
             let text = fs::read_to_string(&path).unwrap();
             for (i, _) in text.match_indices("FiliTheme.") {
-                let name: String = text[i + 10..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-                assert!(defined.contains(&name), "{}: FiliTheme.{name} is not defined", path.display());
+                let name: String = text[i + 10..]
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                assert!(
+                    defined.contains(&name),
+                    "{}: FiliTheme.{name} is not defined",
+                    path.display()
+                );
             }
         }
     }
@@ -164,7 +184,9 @@ mod tests {
         let mut exposed: HashMap<String, bool> = HashMap::new();
         for (i, l) in lines.iter().enumerate() {
             // Declarations of the extern block end with ";" (the functions of the impl blocks end with "{")
-            let Some(rest) = l.strip_prefix("fn ").filter(|_| l.ends_with(';')) else { continue };
+            let Some(rest) = l.strip_prefix("fn ").filter(|_| l.ends_with(';')) else {
+                continue;
+            };
             let rust = rest.split('(').next().unwrap_or("");
             let mut attrs = Vec::new();
             let mut j = i;
@@ -172,16 +194,28 @@ mod tests {
                 j -= 1;
                 attrs.push(lines[j]);
             }
-            let cxx = attrs.iter().find_map(|a| a.strip_prefix("#[cxx_name = \"").and_then(|r| r.strip_suffix("\"]")));
+            let cxx = attrs.iter().find_map(|a| {
+                a.strip_prefix("#[cxx_name = \"")
+                    .and_then(|r| r.strip_suffix("\"]"))
+            });
             let camel = {
                 let mut out = String::new();
                 let mut up = false;
                 for c in rust.chars() {
-                    if c == '_' { up = true } else if up { out.extend(c.to_uppercase()); up = false } else { out.push(c) }
+                    if c == '_' {
+                        up = true
+                    } else if up {
+                        out.extend(c.to_uppercase());
+                        up = false
+                    } else {
+                        out.push(c)
+                    }
                 }
                 out
             };
-            let ok = attrs.iter().any(|a| *a == "#[qinvokable]" || a.starts_with("#[qsignal"));
+            let ok = attrs
+                .iter()
+                .any(|a| *a == "#[qinvokable]" || a.starts_with("#[qsignal"));
             exposed.insert(cxx.map(String::from).unwrap_or(camel), ok);
         }
         for entry in fs::read_dir(format!("{}/qml", env!("CARGO_MANIFEST_DIR"))).unwrap() {
@@ -189,10 +223,16 @@ mod tests {
             let text = fs::read_to_string(&path).unwrap();
             for obj in ["Fili.", "folder."] {
                 for (i, _) in text.match_indices(obj) {
-                    let name: String = text[i + obj.len()..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                    let name: String = text[i + obj.len()..]
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
                     if text[i + obj.len() + name.len()..].starts_with('(') {
                         if let Some(false) = exposed.get(&name) {
-                            panic!("{}: {obj}{name}() is called but not exposed to QML (missing #[qinvokable])", path.display());
+                            panic!(
+                                "{}: {obj}{name}() is called but not exposed to QML (missing #[qinvokable])",
+                                path.display()
+                            );
                         }
                     }
                 }
@@ -206,9 +246,15 @@ mod tests {
         let build = read("build.rs");
         for entry in fs::read_dir(format!("{}/qml", env!("CARGO_MANIFEST_DIR"))).unwrap() {
             let path = entry.unwrap().path();
-            if fs::read_to_string(&path).unwrap().contains("pragma Singleton") {
+            if fs::read_to_string(&path)
+                .unwrap()
+                .contains("pragma Singleton")
+            {
                 let name = path.file_name().unwrap().to_string_lossy().into_owned();
-                assert!(build.contains(&format!("\"qml/{name}\").singleton(true)")), "{name} is not registered as a singleton in build.rs");
+                assert!(
+                    build.contains(&format!("\"qml/{name}\").singleton(true)")),
+                    "{name} is not registered as a singleton in build.rs"
+                );
             }
         }
     }

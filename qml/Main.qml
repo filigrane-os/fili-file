@@ -297,6 +297,7 @@ ApplicationWindow {
     // Space: quick look (quicklook script; started again on the same file, it closes). Disabled while typing the
     // beginning of a name on the keyboard ("my file"): the space is then a letter.
     Action { id: aQuickLook; text: Fili.tr("Quick Look"); shortcut: "Space"; enabled: !win.typing && !win.nearby && !win.quickLookOpen && files.typed === "" && win.selCount > 0; onTriggered: win.quickLook() }
+    Action { id: aPrint; text: Fili.tr("Print…"); shortcut: "Ctrl+P"; enabled: win.canAct && !folder.inTrash && !win.picking && win.shareable().length > 0; onTriggered: win.printSelection() }
     Action { id: aInfo; text: Fili.tr("Get Info"); shortcut: "Ctrl+I"; enabled: win.canAct; onTriggered: win.showInfo() }
     Action { id: aTrash; text: Fili.tr("Move to Trash"); shortcut: "Delete"; enabled: win.canAct && !folder.inTrash && win.selCount > 0; onTriggered: win.trashSelection() }
     Action { id: aPutBack; text: Fili.tr("Put Back"); enabled: win.canAct && folder.inTrash && win.selCount > 0; onTriggered: win.putBack() }
@@ -362,11 +363,17 @@ ApplicationWindow {
     // `fili-file ctl action NAME`: the fili-bar shows these commands in its menu (dotfiles/config/filigrane/appmenu/fili-file.json,
     // test tests/fili-shell/check-fili-file-menu.py: same names, same shortcuts). A greyed out command does nothing.
     readonly property var menuActions: ({
-        "new-folder": aNewFolder, "new-file": aNewFile, "open": aOpen, "info": aInfo, "quick-look": aQuickLook, "share": aShare, "nearby": aNearby, "trash": aTrash, "put-back": aPutBack, "empty-trash": aEmpty, "close": aClose, "new-tab": aNewTab, "detach-tab": aDetachTab, "next-tab": aNextTab, "prev-tab": aPrevTab, "about": aAbout,
+        "new-folder": aNewFolder, "new-file": aNewFile, "open": aOpen, "info": aInfo, "quick-look": aQuickLook, "print": aPrint, "share": aShare, "nearby": aNearby, "trash": aTrash, "put-back": aPutBack, "empty-trash": aEmpty, "close": aClose, "new-tab": aNewTab, "detach-tab": aDetachTab, "next-tab": aNextTab, "prev-tab": aPrevTab, "about": aAbout,
         "undo": aUndo, "cut": aCut, "copy": aCopy, "paste": aPaste, "duplicate": aDuplicate, "compress": aCompress, "extract": aExtract, "rename": aRename, "bulk-rename": aBulk,
         "select-all": aSelectAll, "invert-selection": aInvert, "select-matching": aMatch, "select-same-kind": aSameKind, "terminal": aTerminal, "view-list": aList, "view-icons": aGrid, "toggle-hidden": aHidden, "toggle-preview": aPreview, "toggle-header": aHeader, "toggle-sidebar": aSidebar, "toggle-footer": aFooter, "debug": aDebug, "toggle-window-buttons": aWindowButtons, "window-actions": aWindowPanel, "copy-path": aCopyPath, "copy-name": aCopyName, "copy-stem": aCopyStem, "copy-parent": aCopyParent,
         "reload": aRefresh, "back": aBack, "forward": aForward, "up": aUp, "move-favorite-up": aFavUp, "move-favorite-down": aFavDown, "path": aPath, "connect-server": aConnect, "search": aSearch, "disk-usage": aDiskUsage
     })
+    // The files of the selection in the Print panel (PDFs, pictures, text files; a folder is not printed)
+    function printSelection() {
+        const n = Fili.printFiles(win.shareable().join("\n"));
+        if (n === 0)
+            win.notice = Fili.tr("Nothing to print: select a file.");
+    }
     // Files of the selection that can be sent (folders are not sent as they are)
     function shareable() {
         return files.targets().filter(p => !folder.pathIsDir(p));
@@ -900,6 +907,7 @@ ApplicationWindow {
                 if (archives)
                     list.push({ id: "extract", label: Fili.tr("Extract Here") });
                 list.push({ id: "compress", label: Fili.tr("Compress…") });
+                list.push({ id: "print", label: Fili.tr("Print…"), enabled: t.some(p => !folder.pathIsDir(p)) });
                 list.push({ id: "share", label: Fili.tr("Share…"), enabled: t.some(p => !folder.pathIsDir(p)) });
             }
             list.push({ separator: true });
@@ -1030,6 +1038,8 @@ ApplicationWindow {
             aCompress.trigger();
         else if (id === "share")
             aShare.trigger();
+        else if (id === "print")
+            aPrint.trigger();
         else if (id === "newfolder")
             win.newFolder();
         else if (id === "newfile")

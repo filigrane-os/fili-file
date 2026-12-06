@@ -15,7 +15,9 @@ pub fn available() -> bool {
 }
 
 fn attributes(host: &str, user: &str) -> Vec<String> {
-    ["service", "casier", "host", host, "user", user].map(String::from).to_vec()
+    ["service", "casier", "host", host, "user", user]
+        .map(String::from)
+        .to_vec()
 }
 
 fn store_with(program: &str, host: &str, user: &str, password: &str) -> Result<(), String> {
@@ -32,12 +34,24 @@ fn store_with(program: &str, host: &str, user: &str, password: &str) -> Result<(
         let _ = stdin.write_all(password.as_bytes());
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 fn lookup_with(program: &str, host: &str, user: &str) -> Option<String> {
-    let out = Command::new(program).arg("lookup").args(attributes(host, user)).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    let password = String::from_utf8_lossy(&out.stdout).trim_end_matches(['\n', '\r']).to_string();
+    let out = Command::new(program)
+        .arg("lookup")
+        .args(attributes(host, user))
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let password = String::from_utf8_lossy(&out.stdout)
+        .trim_end_matches(['\n', '\r'])
+        .to_string();
     (out.status.success() && !password.is_empty()).then_some(password)
 }
 
@@ -54,7 +68,13 @@ pub fn lookup(host: &str, user: &str) -> Option<String> {
 }
 
 pub fn forget(host: &str, user: &str) {
-    let _ = Command::new(PROGRAM).arg("clear").args(attributes(host, user)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = Command::new(PROGRAM)
+        .arg("clear")
+        .args(attributes(host, user))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 #[cfg(test)]
@@ -81,10 +101,19 @@ mod tests {
     fn a_password_goes_through_stdin_never_through_the_arguments() {
         let (dir, program) = fake("store");
         store_with(&program, "nas", "ana", "s3cret pass").unwrap();
-        assert_eq!(fs::read_to_string(dir.join("secret")).unwrap(), "s3cret pass");
+        assert_eq!(
+            fs::read_to_string(dir.join("secret")).unwrap(),
+            "s3cret pass"
+        );
         let args = fs::read_to_string(dir.join("args")).unwrap();
-        assert!(args.contains("host nas") && args.contains("user ana") && !args.contains("s3cret"), "{args}");
-        assert_eq!(lookup_with(&program, "nas", "ana").as_deref(), Some("s3cret pass"));
+        assert!(
+            args.contains("host nas") && args.contains("user ana") && !args.contains("s3cret"),
+            "{args}"
+        );
+        assert_eq!(
+            lookup_with(&program, "nas", "ana").as_deref(),
+            Some("s3cret pass")
+        );
         let _ = fs::remove_dir_all(dir);
     }
 

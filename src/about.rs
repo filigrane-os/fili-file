@@ -19,7 +19,10 @@ pub fn version() -> String {
 // Filigrane logo laid on the folder: white on the dark folder (light theme), slate on the light folder
 pub fn logo(light: bool) -> String {
     let home = std::env::var("HOME").unwrap_or_default();
-    format!("file://{home}/.local/share/filigrane/filigrane-mono-{}.svg", if light { "blanc" } else { "ardoise" })
+    format!(
+        "file://{home}/.local/share/filigrane/filigrane-mono-{}.svg",
+        if light { "blanc" } else { "ardoise" }
+    )
 }
 
 pub fn rows() -> Vec<(&'static str, String)> {
@@ -29,7 +32,13 @@ pub fn rows() -> Vec<(&'static str, String)> {
         (crate::i18n::tr("Commands"), format!("{ALIAS}, {BINARY}")),
         (crate::i18n::tr("Part of"), "Filigrane".to_string()),
         (crate::i18n::tr("Built with"), "Rust, Qt Quick".to_string()),
-        (crate::i18n::tr("Settings"), crate::config::path().display().to_string().replace(&std::env::var("HOME").unwrap_or_default(), "~")),
+        (
+            crate::i18n::tr("Settings"),
+            crate::config::path()
+                .display()
+                .to_string()
+                .replace(&std::env::var("HOME").unwrap_or_default(), "~"),
+        ),
     ]
 }
 

@@ -72,26 +72,43 @@ fn read_name(buf: &[u8], pos: usize) -> Option<(String, usize)> {
 // Every answer, authority and additional record of a DNS packet that we care about
 fn parse(buf: &[u8]) -> Vec<Record> {
     let mut out = Vec::new();
-    let (Some(qd), Some(an), Some(ns), Some(ar)) = (be16(buf, 4), be16(buf, 6), be16(buf, 8), be16(buf, 10)) else { return out };
+    let (Some(qd), Some(an), Some(ns), Some(ar)) =
+        (be16(buf, 4), be16(buf, 6), be16(buf, 8), be16(buf, 10))
+    else {
+        return out;
+    };
     let mut pos = 12;
     for _ in 0..qd {
-        let Some((_, p)) = read_name(buf, pos) else { return out };
+        let Some((_, p)) = read_name(buf, pos) else {
+            return out;
+        };
         pos = p + 4;
     }
     for _ in 0..(an as usize + ns as usize + ar as usize) {
-        let Some((name, p)) = read_name(buf, pos) else { return out };
-        let (Some(rtype), Some(rdlen)) = (be16(buf, p), be16(buf, p + 8)) else { return out };
+        let Some((name, p)) = read_name(buf, pos) else {
+            return out;
+        };
+        let (Some(rtype), Some(rdlen)) = (be16(buf, p), be16(buf, p + 8)) else {
+            return out;
+        };
         let rdata = p + 10;
         let data = match rtype {
-            PTR => read_name(buf, rdata).map(|(n, _)| Data::Ptr(n)).unwrap_or(Data::Other),
-            SRV => read_name(buf, rdata + 6).map(|(n, _)| Data::Srv(n)).unwrap_or(Data::Other),
+            PTR => read_name(buf, rdata)
+                .map(|(n, _)| Data::Ptr(n))
+                .unwrap_or(Data::Other),
+            SRV => read_name(buf, rdata + 6)
+                .map(|(n, _)| Data::Srv(n))
+                .unwrap_or(Data::Other),
             A if rdlen == 4 => match buf.get(rdata..rdata + 4) {
                 Some(b) => Data::A(Ipv4Addr::new(b[0], b[1], b[2], b[3])),
                 None => Data::Other,
             },
             _ => Data::Other,
         };
-        out.push(Record { name: name.to_lowercase(), data });
+        out.push(Record {
+            name: name.to_lowercase(),
+            data,
+        });
         pos = rdata + rdlen as usize;
     }
     out
@@ -118,8 +135,12 @@ fn question(items: &[(&str, u16)]) -> Vec<u8> {
 fn assemble(records: &[Record]) -> Vec<Server> {
     let mut servers: Vec<Server> = Vec::new();
     for r in records {
-        let Data::Ptr(instance) = &r.data else { continue };
-        let Some((service, scheme)) = SERVICES.iter().find(|(s, _)| r.name == *s) else { continue };
+        let Data::Ptr(instance) = &r.data else {
+            continue;
+        };
+        let Some((service, scheme)) = SERVICES.iter().find(|(s, _)| r.name == *s) else {
+            continue;
+        };
         let lower = instance.to_lowercase();
         let host = records.iter().find_map(|x| match &x.data {
             Data::Srv(t) if x.name == lower => Some(t.to_lowercase()),
@@ -130,7 +151,10 @@ fn assemble(records: &[Record]) -> Vec<Server> {
             Data::A(ip) if x.name == host => Some(ip.to_string()),
             _ => None,
         });
-        let name = instance.strip_suffix(&format!(".{service}")).unwrap_or(instance).replace("\\032", " ");
+        let name = instance
+            .strip_suffix(&format!(".{service}"))
+            .unwrap_or(instance)
+            .replace("\\032", " ");
         let uri = format!("{scheme}://{}/", address.unwrap_or(host));
         if !servers.iter().any(|s| s.uri == uri) {
             servers.push(Server { name, uri });
@@ -167,22 +191,41 @@ fn open_socket() -> Option<UdpSocket> {
         }
         let one: libc::c_int = 1;
         for opt in [libc::SO_REUSEADDR, libc::SO_REUSEPORT] {
-            libc::setsockopt(fd, libc::SOL_SOCKET, opt, (&one as *const libc::c_int).cast(), std::mem::size_of::<libc::c_int>() as libc::socklen_t);
+            libc::setsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                opt,
+                (&one as *const libc::c_int).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            );
         }
-        let addr = libc::sockaddr_in { sin_family: libc::AF_INET as libc::sa_family_t, sin_port: 5353u16.to_be(), sin_addr: libc::in_addr { s_addr: 0 }, sin_zero: [0; 8] };
-        if libc::bind(fd, (&addr as *const libc::sockaddr_in).cast(), std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t) != 0 {
+        let addr = libc::sockaddr_in {
+            sin_family: libc::AF_INET as libc::sa_family_t,
+            sin_port: 5353u16.to_be(),
+            sin_addr: libc::in_addr { s_addr: 0 },
+            sin_zero: [0; 8],
+        };
+        if libc::bind(
+            fd,
+            (&addr as *const libc::sockaddr_in).cast(),
+            std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+        ) != 0
+        {
             libc::close(fd);
             return None;
         }
         let sock = UdpSocket::from_raw_fd(fd);
-        sock.join_multicast_v4(&Ipv4Addr::new(224, 0, 0, 251), &Ipv4Addr::UNSPECIFIED).ok()?;
+        sock.join_multicast_v4(&Ipv4Addr::new(224, 0, 0, 251), &Ipv4Addr::UNSPECIFIED)
+            .ok()?;
         Some(sock)
     }
 }
 
 // One discovery round (about 2 to 4 seconds)
 pub fn scan() -> Vec<Server> {
-    let Some(sock) = open_socket().or_else(|| UdpSocket::bind("0.0.0.0:0").ok()) else { return Vec::new() };
+    let Some(sock) = open_socket().or_else(|| UdpSocket::bind("0.0.0.0:0").ok()) else {
+        return Vec::new();
+    };
     let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
     let _ = sock.set_multicast_ttl_v4(255);
     let mut records = Vec::new();
@@ -198,7 +241,11 @@ pub fn scan() -> Vec<Server> {
         .collect();
     let lacking: Vec<&str> = instances
         .iter()
-        .filter(|i| !records.iter().any(|r| matches!(r.data, Data::Srv(_)) && r.name == i.to_lowercase()))
+        .filter(|i| {
+            !records
+                .iter()
+                .any(|r| matches!(r.data, Data::Srv(_)) && r.name == i.to_lowercase())
+        })
         .map(String::as_str)
         .collect();
     if !lacking.is_empty() {
@@ -212,7 +259,15 @@ pub fn scan() -> Vec<Server> {
             _ => None,
         })
         .collect();
-    let lacking: Vec<&str> = hosts.iter().filter(|h| !records.iter().any(|r| matches!(r.data, Data::A(_)) && r.name == h.to_lowercase())).map(String::as_str).collect();
+    let lacking: Vec<&str> = hosts
+        .iter()
+        .filter(|h| {
+            !records
+                .iter()
+                .any(|r| matches!(r.data, Data::A(_)) && r.name == h.to_lowercase())
+        })
+        .map(String::as_str)
+        .collect();
     if !lacking.is_empty() {
         let items: Vec<(&str, u16)> = lacking.iter().map(|n| (*n, A)).collect();
         collect(&sock, &items, &mut records, Duration::from_millis(1000));
@@ -275,17 +330,33 @@ mod tests {
     fn a_full_response_gives_a_server_with_its_address() {
         let p = response("Office NAS._smb._tcp.local", "nas.local", [192, 168, 1, 20]);
         let servers = assemble(&parse(&p));
-        assert_eq!(servers, vec![Server { name: "Office NAS".into(), uri: "smb://192.168.1.20/".into() }]);
+        assert_eq!(
+            servers,
+            vec![Server {
+                name: "Office NAS".into(),
+                uri: "smb://192.168.1.20/".into()
+            }]
+        );
     }
 
     #[test]
     fn without_an_address_the_host_name_is_used() {
         let mut p = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 1];
-        p.extend(record("_sftp-ssh._tcp.local", PTR, name_bytes("Laptop._sftp-ssh._tcp.local")));
+        p.extend(record(
+            "_sftp-ssh._tcp.local",
+            PTR,
+            name_bytes("Laptop._sftp-ssh._tcp.local"),
+        ));
         let mut srv = vec![0, 0, 0, 0, 0, 22];
         srv.extend(name_bytes("laptop.local"));
         p.extend(record("Laptop._sftp-ssh._tcp.local", SRV, srv));
-        assert_eq!(assemble(&parse(&p)), vec![Server { name: "Laptop".into(), uri: "sftp://laptop.local/".into() }]);
+        assert_eq!(
+            assemble(&parse(&p)),
+            vec![Server {
+                name: "Laptop".into(),
+                uri: "sftp://laptop.local/".into()
+            }]
+        );
     }
 
     #[test]
@@ -311,8 +382,16 @@ mod tests {
     #[test]
     fn two_services_and_duplicates() {
         let mut records = parse(&response("B Box._smb._tcp.local", "b.local", [10, 0, 0, 2]));
-        records.extend(parse(&response("A Box._smb._tcp.local", "a.local", [10, 0, 0, 1])));
-        records.extend(parse(&response("A Box._smb._tcp.local", "a.local", [10, 0, 0, 1])));
+        records.extend(parse(&response(
+            "A Box._smb._tcp.local",
+            "a.local",
+            [10, 0, 0, 1],
+        )));
+        records.extend(parse(&response(
+            "A Box._smb._tcp.local",
+            "a.local",
+            [10, 0, 0, 1],
+        )));
         let names: Vec<String> = assemble(&records).into_iter().map(|s| s.name).collect();
         assert_eq!(names, vec!["A Box", "B Box"]);
     }

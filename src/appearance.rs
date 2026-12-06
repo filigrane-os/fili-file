@@ -10,7 +10,13 @@ const NAMESPACE: &str = "org.freedesktop.appearance";
 const KEY: &str = "color-scheme";
 
 fn proxy(conn: &Connection) -> Option<Proxy<'_>> {
-    Proxy::new(conn, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings").ok()
+    Proxy::new(
+        conn,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Settings",
+    )
+    .ok()
 }
 
 // color-scheme: 0 no preference, 1 prefers dark, 2 prefers light (some portals wrap the value in a second variant)
@@ -32,11 +38,17 @@ pub fn prefers_light() -> Option<bool> {
 // Calls `changed(light)` each time the desktop changes its color scheme; returns when the portal goes away.
 // Blocks: run it in a thread.
 pub fn watch(mut changed: impl FnMut(bool)) {
-    let Ok(conn) = Connection::session() else { return };
+    let Ok(conn) = Connection::session() else {
+        return;
+    };
     let Some(proxy) = proxy(&conn) else { return };
-    let Ok(signals) = proxy.receive_signal("SettingChanged") else { return };
+    let Ok(signals) = proxy.receive_signal("SettingChanged") else {
+        return;
+    };
     for msg in signals {
-        let Ok((ns, key, value)) = msg.body().deserialize::<(String, String, OwnedValue)>() else { continue };
+        let Ok((ns, key, value)) = msg.body().deserialize::<(String, String, OwnedValue)>() else {
+            continue;
+        };
         if ns == NAMESPACE && key == KEY {
             if let Some(light) = is_light(&value) {
                 changed(light);

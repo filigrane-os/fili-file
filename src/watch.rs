@@ -3,8 +3,8 @@
 use std::{
     ffi::CString,
     path::Path,
-    sync::atomic::{AtomicI32, Ordering},
     sync::Arc,
+    sync::atomic::{AtomicI32, Ordering},
 };
 
 pub struct Watcher {
@@ -30,7 +30,11 @@ impl Watcher {
         }
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
-            let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
             loop {
                 if unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } <= 0 {
                     return;
@@ -44,7 +48,10 @@ impl Watcher {
                 on_change();
             }
         });
-        Some(Watcher { fd, wd: Arc::new(AtomicI32::new(-1)) })
+        Some(Watcher {
+            fd,
+            wd: Arc::new(AtomicI32::new(-1)),
+        })
     }
 
     // Changes the folder being watched
@@ -53,7 +60,9 @@ impl Watcher {
         if old >= 0 {
             unsafe { libc::inotify_rm_watch(self.fd, old) };
         }
-        let Ok(c) = CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
+        let Ok(c) = CString::new(dir.as_os_str().as_encoded_bytes()) else {
+            return;
+        };
         let wd = unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), MASK) };
         self.wd.store(wd, Ordering::SeqCst);
     }
@@ -78,7 +87,10 @@ mod tests {
             fs::write(dir.join(format!("f{i}")), "x").unwrap();
         }
         assert!(rx.recv_timeout(Duration::from_secs(2)).is_ok());
-        assert!(rx.recv_timeout(Duration::from_millis(400)).is_err(), "une seule notification par rafale");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(400)).is_err(),
+            "une seule notification par rafale"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }

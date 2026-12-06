@@ -47,7 +47,13 @@ find them with fd/rg/find, then fili-file ctl show 'TITLE' < paths (one absolute
 // results: title of the list of results shown (empty: the normal folder)
 // disabled: names of the menu commands that are impossible now (the fili-bar greys them out); the bar re-reads this file at
 // the menu opening
-pub fn publish(app: &str, location: &str, selection: &[String], results: &str, disabled: &[String]) {
+pub fn publish(
+    app: &str,
+    location: &str,
+    selection: &[String],
+    results: &str,
+    disabled: &[String],
+) {
     let Some(f) = file() else { return };
     let sel: Vec<String> = selection.iter().take(200).map(|p| json(p)).collect();
     let off: Vec<String> = disabled.iter().map(|d| json(d)).collect();
@@ -86,14 +92,21 @@ static NEXT_ID: AtomicI32 = AtomicI32::new(1);
 
 // The interface answers command `id` (only once; no effect if the command expired)
 pub fn reply(id: i32, text: &str) {
-    let tx = PENDING.lock().ok().and_then(|mut p| p.as_mut()?.remove(&id));
+    let tx = PENDING
+        .lock()
+        .ok()
+        .and_then(|mut p| p.as_mut()?.remove(&id));
     if let Some(tx) = tx {
         let _ = tx.send(text.to_string());
     }
 }
 
 // Hands the command to the interface (on_command receives the id to give back to `reply`) and waits for its answer
-fn dispatch(text: &str, timeout: Duration, on_command: &dyn Fn(i32, String, String, String)) -> String {
+fn dispatch(
+    text: &str,
+    timeout: Duration,
+    on_command: &dyn Fn(i32, String, String, String),
+) -> String {
     let (head, body) = text.split_once('\n').unwrap_or((text, ""));
     let (verb, arg) = head.split_once('\t').unwrap_or((head, ""));
     if verb.is_empty() {
@@ -111,14 +124,17 @@ fn dispatch(text: &str, timeout: Duration, on_command: &dyn Fn(i32, String, Stri
             p.remove(&id);
         }
     }
-    answer.unwrap_or_else(|_| "{\"ok\":false,\"error\":\"no answer from the window (busy?)\"}".into())
+    answer
+        .unwrap_or_else(|_| "{\"ok\":false,\"error\":\"no answer from the window (busy?)\"}".into())
 }
 
 pub fn serve(on_command: impl Fn(i32, String, String, String) + Send + 'static) {
     let Some(f) = file() else { return };
     let sock = f.with_extension("sock");
     let _ = fs::remove_file(&sock);
-    let Ok(listener) = UnixListener::bind(&sock) else { return };
+    let Ok(listener) = UnixListener::bind(&sock) else {
+        return;
+    };
     // The socket is readable by the user only
     let _ = fs::set_permissions(&sock, std::os::unix::fs::PermissionsExt::from_mode(0o600));
     std::thread::spawn(move || {
@@ -146,9 +162,17 @@ fn target(pid: Option<&str>) -> Option<PathBuf> {
             return Some(s);
         }
     }
-    let noted = std::env::var_os("FILI_CONTEXT_FILE").and_then(|f| fs::read_to_string(f).ok()).filter(|t| t.contains("\"app\":\"fili-file\""));
+    let noted = std::env::var_os("FILI_CONTEXT_FILE")
+        .and_then(|f| fs::read_to_string(f).ok())
+        .filter(|t| t.contains("\"app\":\"fili-file\""));
     if let Some(t) = noted {
-        let pid: String = t.split("\"pid\":").nth(1).unwrap_or("").chars().take_while(char::is_ascii_digit).collect();
+        let pid: String = t
+            .split("\"pid\":")
+            .nth(1)
+            .unwrap_or("")
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
         let s = dir.join(format!("{pid}.sock"));
         if alive(&pid) && s.exists() {
             return Some(s);
@@ -167,13 +191,30 @@ fn target(pid: Option<&str>) -> Option<PathBuf> {
 
 // Brings the window of the instance to the front (niri): we look for the id of the window that carries this pid
 fn raise(pid: &str) {
-    let Ok(out) = std::process::Command::new("niri").args(["msg", "-j", "windows"]).output() else { return };
+    let Ok(out) = std::process::Command::new("niri")
+        .args(["msg", "-j", "windows"])
+        .output()
+    else {
+        return;
+    };
     let t = String::from_utf8_lossy(&out.stdout);
-    let Some(at) = t.find(&format!("\"pid\":{pid},")).or_else(|| t.find(&format!("\"pid\":{pid}}}"))) else { return };
-    let Some(i) = t[..at].rfind("\"id\":") else { return };
-    let id: String = t[i + 5..].chars().take_while(char::is_ascii_digit).collect();
+    let Some(at) = t
+        .find(&format!("\"pid\":{pid},"))
+        .or_else(|| t.find(&format!("\"pid\":{pid}}}")))
+    else {
+        return;
+    };
+    let Some(i) = t[..at].rfind("\"id\":") else {
+        return;
+    };
+    let id: String = t[i + 5..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
     if !id.is_empty() {
-        let _ = std::process::Command::new("niri").args(["msg", "action", "focus-window", "--id", &id]).status();
+        let _ = std::process::Command::new("niri")
+            .args(["msg", "action", "focus-window", "--id", &id])
+            .status();
     }
 }
 
@@ -210,7 +251,14 @@ fn absolute(p: &str) -> String {
 fn parse(args: &[String]) -> Result<Request, String> {
     let verb = args.first().ok_or(USAGE)?.as_str();
     let rest = &args[1..];
-    let req = |arg: String, stdin: bool, launch: bool| Ok(Request { verb: verb.into(), arg, stdin, launch });
+    let req = |arg: String, stdin: bool, launch: bool| {
+        Ok(Request {
+            verb: verb.into(),
+            arg,
+            stdin,
+            launch,
+        })
+    };
     let enumerated = |ok: &[&str]| -> Result<String, String> {
         match rest {
             [v] if ok.contains(&v.as_str()) => Ok(v.clone()),
@@ -220,7 +268,12 @@ fn parse(args: &[String]) -> Result<Request, String> {
     match verb {
         "goto" | "reveal" => match rest {
             // "network:" and "nearby:" are places of the sidebar, not paths
-            [place] if verb == "goto" && (place == "network:" || place == "nearby:" || place == "usage:") => req(place.clone(), false, true),
+            [place]
+                if verb == "goto"
+                    && (place == "network:" || place == "nearby:" || place == "usage:") =>
+            {
+                req(place.clone(), false, true)
+            }
             [path] if !path.is_empty() => req(absolute(path), false, true),
             _ => Err(USAGE.into()),
         },
@@ -228,7 +281,9 @@ fn parse(args: &[String]) -> Result<Request, String> {
         // action NAME [ARGUMENT]: the argument skips the dialog of the command (rename, select-matching, compress...)
         "action" => match rest {
             [name] if !name.is_empty() => req(name.clone(), false, false),
-            [name, arg @ ..] if !name.is_empty() => req(format!("{name}\t{}", arg.join(" ")), false, false),
+            [name, arg @ ..] if !name.is_empty() => {
+                req(format!("{name}\t{}", arg.join(" ")), false, false)
+            }
             _ => Err(USAGE.into()),
         },
         "state" | "actions" if rest.is_empty() => req(String::new(), false, false),
@@ -236,30 +291,54 @@ fn parse(args: &[String]) -> Result<Request, String> {
             [] => req("set".into(), true, false),
             [f] if f == "--add" => req("add".into(), true, false),
             [f] if f == "--none" => req("none".into(), false, false),
-            [f, glob] if f == "--pattern" && !glob.is_empty() => req(format!("pattern\t{glob}"), false, false),
+            [f, glob] if f == "--pattern" && !glob.is_empty() => {
+                req(format!("pattern\t{glob}"), false, false)
+            }
             _ => Err(USAGE.into()),
         },
         "tab" => match rest {
             [c] if c == "new" || c == "close" => req(c.clone(), false, false),
             [c, path] if c == "new" => req(format!("new\t{}", absolute(path)), false, false),
-            [c, n] if (c == "close" || c == "switch") && n.parse::<u32>().is_ok() => req(format!("{c}\t{n}"), false, false),
+            [c, n] if (c == "close" || c == "switch") && n.parse::<u32>().is_ok() => {
+                req(format!("{c}\t{n}"), false, false)
+            }
             [c] if c == "detach" => req("detach".into(), false, false),
-            [c, n] if c == "detach" && n.parse::<u32>().is_ok() => req(format!("detach\t{n}"), false, false),
-            [c, from, to] if c == "move" && from.parse::<u32>().is_ok() && to.parse::<u32>().is_ok() => req(format!("move\t{from}\t{to}"), false, false),
+            [c, n] if c == "detach" && n.parse::<u32>().is_ok() => {
+                req(format!("detach\t{n}"), false, false)
+            }
+            [c, from, to]
+                if c == "move" && from.parse::<u32>().is_ok() && to.parse::<u32>().is_ok() =>
+            {
+                req(format!("move\t{from}\t{to}"), false, false)
+            }
             _ => Err(USAGE.into()),
         },
         // width column NAME PX|reset, width preview PX|reset (widths of the columns and of the preview panel)
         "width" => match rest {
-            [w, px] if w == "preview" && (px == "reset" || px.parse::<u32>().is_ok()) => req(format!("preview\t{px}"), false, false),
-            [w, name, px] if w == "column" && !name.is_empty() && (px == "reset" || px.parse::<u32>().is_ok()) => req(format!("column\t{name}\t{px}"), false, false),
+            [w, px] if w == "preview" && (px == "reset" || px.parse::<u32>().is_ok()) => {
+                req(format!("preview\t{px}"), false, false)
+            }
+            [w, name, px]
+                if w == "column"
+                    && !name.is_empty()
+                    && (px == "reset" || px.parse::<u32>().is_ok()) =>
+            {
+                req(format!("column\t{name}\t{px}"), false, false)
+            }
             _ => Err(USAGE.into()),
         },
-        "dialog" => req(enumerated(&["accept", "cancel", "replace", "skip", "both"])?, false, false),
+        "dialog" => req(
+            enumerated(&["accept", "cancel", "replace", "skip", "both"])?,
+            false,
+            false,
+        ),
         "view" => req(enumerated(&["list", "icons"])?, false, false),
         "hidden" | "preview" => req(enumerated(&["on", "off"])?, false, false),
         "sort" => match rest {
             [col] => req(col.clone(), false, false),
-            [col, dir] if dir == "asc" || dir == "desc" => req(format!("{col}\t{dir}"), false, false),
+            [col, dir] if dir == "asc" || dir == "desc" => {
+                req(format!("{col}\t{dir}"), false, false)
+            }
             _ => Err(USAGE.into()),
         },
         _ => Err(USAGE.into()),
@@ -272,13 +351,23 @@ fn parse(args: &[String]) -> Result<Request, String> {
 // Returns the JSON answer of the window; Err if it says {"ok":false,...}
 pub fn ctl(args: &[String]) -> Result<String, String> {
     let (pid, args) = split_pid(args);
-    let Request { verb, arg, stdin, launch } = parse(args)?;
+    let Request {
+        verb,
+        arg,
+        stdin,
+        launch,
+    } = parse(args)?;
     let mut body = String::new();
     if stdin {
         let _ = std::io::stdin().take(4 << 20).read_to_string(&mut body);
         // Relative paths: relative to the caller's folder, except for show (list already absolute, free title)
         if verb == "select" {
-            body = body.lines().filter(|l| !l.is_empty()).map(absolute).collect::<Vec<_>>().join("\n");
+            body = body
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(absolute)
+                .collect::<Vec<_>>()
+                .join("\n");
         }
     }
     let mut sock = target(pid.as_deref());
@@ -289,7 +378,11 @@ pub fn ctl(args: &[String]) -> Result<String, String> {
     if sock.is_none() {
         // No instance: one is started, then we wait for its socket
         std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
-            .current_dir(if verb == "goto" || verb == "reveal" { "/" } else { "." })
+            .current_dir(if verb == "goto" || verb == "reveal" {
+                "/"
+            } else {
+                "."
+            })
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -306,7 +399,8 @@ pub fn ctl(args: &[String]) -> Result<String, String> {
     let sock = sock.ok_or("fili-file does not answer")?;
     let mut c = UnixStream::connect(&sock).map_err(|e| e.to_string())?;
     c.set_read_timeout(Some(Duration::from_secs(5))).ok();
-    c.write_all(format!("{verb}\t{arg}\n{body}").as_bytes()).map_err(|e| e.to_string())?;
+    c.write_all(format!("{verb}\t{arg}\n{body}").as_bytes())
+        .map_err(|e| e.to_string())?;
     c.shutdown(std::net::Shutdown::Write).ok();
     let mut ack = String::new();
     let _ = c.read_to_string(&mut ack);
@@ -314,14 +408,27 @@ pub fn ctl(args: &[String]) -> Result<String, String> {
     if launch || matches!(verb.as_str(), "action" | "select" | "tab" | "dialog") {
         raise(&sock.file_stem().unwrap_or_default().to_string_lossy());
     }
-    if ack.starts_with("{\"ok\":true") { Ok(ack) } else { Err(ack_error(&ack)) }
+    if ack.starts_with("{\"ok\":true") {
+        Ok(ack)
+    } else {
+        Err(ack_error(&ack))
+    }
 }
 
 // Error message of an answer {"ok":false,"error":"..."} (the raw answer if it has another shape)
 fn ack_error(ack: &str) -> String {
     ack.split_once("\"error\":\"")
         .and_then(|(_, e)| e.rsplit_once("\"}"))
-        .map_or_else(|| if ack.is_empty() { "no answer".into() } else { ack.to_string() }, |(e, _)| e.replace("\\\"", "\"").replace("\\\\", "\\"))
+        .map_or_else(
+            || {
+                if ack.is_empty() {
+                    "no answer".into()
+                } else {
+                    ack.to_string()
+                }
+            },
+            |(e, _)| e.replace("\\\"", "\"").replace("\\\\", "\\"),
+        )
 }
 
 #[cfg(test)]
@@ -346,10 +453,17 @@ mod tests {
 
     #[test]
     fn the_answer_comes_from_the_interface() {
-        let r = dispatch("action\tcopy\n", Duration::from_secs(2), &|id, verb, arg, body| {
-            assert_eq!((verb.as_str(), arg.as_str(), body.as_str()), ("action", "copy", ""));
-            std::thread::spawn(move || reply(id, "{\"ok\":true}"));
-        });
+        let r = dispatch(
+            "action\tcopy\n",
+            Duration::from_secs(2),
+            &|id, verb, arg, body| {
+                assert_eq!(
+                    (verb.as_str(), arg.as_str(), body.as_str()),
+                    ("action", "copy", "")
+                );
+                std::thread::spawn(move || reply(id, "{\"ok\":true}"));
+            },
+        );
         assert_eq!(r, "{\"ok\":true}");
     }
 
@@ -363,50 +477,117 @@ mod tests {
 
     #[test]
     fn empty_command_refused_and_body_passed_on() {
-        assert!(dispatch("", Duration::from_millis(50), &|_, _, _, _| panic!("not called")).contains("empty"));
-        let r = dispatch("show\tT\n/a\n/b\n", Duration::from_secs(2), &|id, _, arg, body| {
-            assert_eq!((arg.as_str(), body.as_str()), ("T", "/a\n/b\n"));
-            reply(id, "{\"ok\":true}");
-        });
+        assert!(
+            dispatch("", Duration::from_millis(50), &|_, _, _, _| panic!(
+                "not called"
+            ))
+            .contains("empty")
+        );
+        let r = dispatch(
+            "show\tT\n/a\n/b\n",
+            Duration::from_secs(2),
+            &|id, _, arg, body| {
+                assert_eq!((arg.as_str(), body.as_str()), ("T", "/a\n/b\n"));
+                reply(id, "{\"ok\":true}");
+            },
+        );
         assert_eq!(r, "{\"ok\":true}");
     }
 
     #[test]
     fn error_message_is_extracted() {
-        assert_eq!(ack_error("{\"ok\":false,\"error\":\"disabled: no selection\"}"), "disabled: no selection");
-        assert_eq!(ack_error("{\"ok\":false,\"error\":\"a \\\"b\\\"\"}"), "a \"b\"");
+        assert_eq!(
+            ack_error("{\"ok\":false,\"error\":\"disabled: no selection\"}"),
+            "disabled: no selection"
+        );
+        assert_eq!(
+            ack_error("{\"ok\":false,\"error\":\"a \\\"b\\\"\"}"),
+            "a \"b\""
+        );
         assert_eq!(ack_error(""), "no answer");
     }
 
     #[test]
     fn command_parsing() {
         let ok = |a: &[&str]| parse(&v(a)).map(|r| (r.verb, r.arg, r.stdin, r.launch));
-        let t = |verb: &str, arg: &str, stdin: bool, launch: bool| Ok((verb.to_string(), arg.to_string(), stdin, launch));
+        let t = |verb: &str, arg: &str, stdin: bool, launch: bool| {
+            Ok((verb.to_string(), arg.to_string(), stdin, launch))
+        };
         assert_eq!(ok(&["goto", "/tmp"]), t("goto", "/tmp", false, true));
-        assert_eq!(ok(&["goto", "network:"]), t("goto", "network:", false, true));
+        assert_eq!(
+            ok(&["goto", "network:"]),
+            t("goto", "network:", false, true)
+        );
         assert_eq!(ok(&["goto", "usage:"]), t("goto", "usage:", false, true));
-        assert_eq!(ok(&["reveal", "/tmp/a"]), t("reveal", "/tmp/a", false, true));
+        assert_eq!(
+            ok(&["reveal", "/tmp/a"]),
+            t("reveal", "/tmp/a", false, true)
+        );
         assert_eq!(ok(&["action", "copy"]), t("action", "copy", false, false));
-        assert_eq!(ok(&["action", "rename", "a b.txt"]), t("action", "rename\ta b.txt", false, false));
+        assert_eq!(
+            ok(&["action", "rename", "a b.txt"]),
+            t("action", "rename\ta b.txt", false, false)
+        );
         assert_eq!(ok(&["state"]), t("state", "", false, false));
         assert_eq!(ok(&["select"]), t("select", "set", true, false));
         assert_eq!(ok(&["select", "--add"]), t("select", "add", true, false));
         assert_eq!(ok(&["select", "--none"]), t("select", "none", false, false));
-        assert_eq!(ok(&["select", "--pattern", "*.pdf"]), t("select", "pattern\t*.pdf", false, false));
-        assert_eq!(ok(&["tab", "new", "/tmp"]), t("tab", "new\t/tmp", false, false));
-        assert_eq!(ok(&["tab", "switch", "2"]), t("tab", "switch\t2", false, false));
-        assert_eq!(ok(&["tab", "move", "0", "2"]), t("tab", "move\t0\t2", false, false));
+        assert_eq!(
+            ok(&["select", "--pattern", "*.pdf"]),
+            t("select", "pattern\t*.pdf", false, false)
+        );
+        assert_eq!(
+            ok(&["tab", "new", "/tmp"]),
+            t("tab", "new\t/tmp", false, false)
+        );
+        assert_eq!(
+            ok(&["tab", "switch", "2"]),
+            t("tab", "switch\t2", false, false)
+        );
+        assert_eq!(
+            ok(&["tab", "move", "0", "2"]),
+            t("tab", "move\t0\t2", false, false)
+        );
         assert_eq!(ok(&["tab", "detach"]), t("tab", "detach", false, false));
-        assert_eq!(ok(&["tab", "detach", "1"]), t("tab", "detach\t1", false, false));
+        assert_eq!(
+            ok(&["tab", "detach", "1"]),
+            t("tab", "detach\t1", false, false)
+        );
         assert_eq!(ok(&["tab", "close"]), t("tab", "close", false, false));
         assert_eq!(ok(&["view", "icons"]), t("view", "icons", false, false));
-        assert_eq!(ok(&["dialog", "replace"]), t("dialog", "replace", false, false));
-        assert_eq!(ok(&["width", "column", "size", "120"]), t("width", "column\tsize\t120", false, false));
-        assert_eq!(ok(&["width", "preview", "reset"]), t("width", "preview\treset", false, false));
+        assert_eq!(
+            ok(&["dialog", "replace"]),
+            t("dialog", "replace", false, false)
+        );
+        assert_eq!(
+            ok(&["width", "column", "size", "120"]),
+            t("width", "column\tsize\t120", false, false)
+        );
+        assert_eq!(
+            ok(&["width", "preview", "reset"]),
+            t("width", "preview\treset", false, false)
+        );
         assert_eq!(ok(&["hidden", "on"]), t("hidden", "on", false, false));
-        assert_eq!(ok(&["sort", "size", "desc"]), t("sort", "size\tdesc", false, false));
+        assert_eq!(
+            ok(&["sort", "size", "desc"]),
+            t("sort", "size\tdesc", false, false)
+        );
         assert_eq!(ok(&["sort", "size"]), t("sort", "size", false, false));
-        for bad in [&["tab", "switch", "x"][..], &["tab", "switch"], &["view", "grid"], &["dialog", "ok"], &["width", "size", "1"], &["width", "preview", "-5"], &["width", "column", "size"], &["hidden", "yes"], &["sort", "size", "up"], &["select", "--bad"], &["goto"], &["state", "x"], &["inconnue"]] {
+        for bad in [
+            &["tab", "switch", "x"][..],
+            &["tab", "switch"],
+            &["view", "grid"],
+            &["dialog", "ok"],
+            &["width", "size", "1"],
+            &["width", "preview", "-5"],
+            &["width", "column", "size"],
+            &["hidden", "yes"],
+            &["sort", "size", "up"],
+            &["select", "--bad"],
+            &["goto"],
+            &["state", "x"],
+            &["inconnue"],
+        ] {
             assert!(parse(&v(bad)).is_err(), "{bad:?}");
         }
     }

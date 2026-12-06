@@ -64,8 +64,12 @@ pub fn parse(text: &str) -> Vec<Volume> {
         let fstype = get("FSTYPE");
         // Removable: USB (HOTPLUG), card reader (RM), SD card of the built-in reader (mmcblk), never the system
         let mount_here = get("MOUNTPOINT");
-        let removable = get("HOTPLUG") == "1" || get("RM") == "1" || get("PATH").starts_with("/dev/mmcblk");
-        let system = mount_here == "/" || mount_here.starts_with("/boot") || mount_here.starts_with("/efi") || mount_here == "[SWAP]";
+        let removable =
+            get("HOTPLUG") == "1" || get("RM") == "1" || get("PATH").starts_with("/dev/mmcblk");
+        let system = mount_here == "/"
+            || mount_here.starts_with("/boot")
+            || mount_here.starts_with("/efi")
+            || mount_here == "[SWAP]";
         if !removable
             || system
             || fstype.is_empty()
@@ -74,15 +78,32 @@ pub fn parse(text: &str) -> Vec<Volume> {
         {
             continue;
         }
-        let name = if get("LABEL").is_empty() { trf("%1 volume", &[&get("SIZE")]) } else { get("LABEL").to_string() };
-        let mount = Some(get("MOUNTPOINT")).filter(|m| !m.is_empty()).map(String::from);
-        out.push(Volume { dev: get("PATH").to_string(), name, mount });
+        let name = if get("LABEL").is_empty() {
+            trf("%1 volume", &[&get("SIZE")])
+        } else {
+            get("LABEL").to_string()
+        };
+        let mount = Some(get("MOUNTPOINT"))
+            .filter(|m| !m.is_empty())
+            .map(String::from);
+        out.push(Volume {
+            dev: get("PATH").to_string(),
+            name,
+            mount,
+        });
     }
     out
 }
 
 pub fn list() -> Vec<Volume> {
-    match Command::new("lsblk").args(["-P", "-o", "PATH,LABEL,SIZE,HOTPLUG,RM,MOUNTPOINT,TYPE,FSTYPE"]).output() {
+    match Command::new("lsblk")
+        .args([
+            "-P",
+            "-o",
+            "PATH,LABEL,SIZE,HOTPLUG,RM,MOUNTPOINT,TYPE,FSTYPE",
+        ])
+        .output()
+    {
         Ok(o) => parse(&String::from_utf8_lossy(&o.stdout)),
         Err(_) => Vec::new(),
     }
@@ -152,24 +173,45 @@ pub fn unmount(dev: &str) -> Result<(), String> {
 // (/run/udev/data/c189:N, N = 128 × (bus − 1) + (device − 1)): no process and no gvfs started until we click.
 pub fn mtp_from_udev(file: &str, text: &str) -> Option<Volume> {
     let minor: u32 = file.strip_prefix("c189:")?.parse().ok()?;
-    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(&format!("E:{k}="))).map(str::to_string);
+    let get = |k: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(&format!("E:{k}=")))
+            .map(str::to_string)
+    };
     if get("ID_MTP_DEVICE").as_deref() != Some("1") {
         return None;
     }
     let unescape = |s: &str| s.replace("\\x20", " ").replace('_', " ");
-    let name = get("ID_MODEL_ENC").map(|m| unescape(&m)).filter(|m| !m.trim().is_empty()).unwrap_or_else(|| tr("Portable device").to_string());
-    Some(Volume { dev: format!("{MTP}/dev/bus/usb/{:03}/{:03}", minor / 128 + 1, minor % 128 + 1), name, mount: None })
+    let name = get("ID_MODEL_ENC")
+        .map(|m| unescape(&m))
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or_else(|| tr("Portable device").to_string());
+    Some(Volume {
+        dev: format!(
+            "{MTP}/dev/bus/usb/{:03}/{:03}",
+            minor / 128 + 1,
+            minor % 128 + 1
+        ),
+        name,
+        mount: None,
+    })
 }
 
 // MTP devices plugged in according to the udev database, with their serial number
 fn mtp_detected() -> Vec<(Volume, String)> {
-    let Ok(dir) = std::fs::read_dir("/run/udev/data") else { return Vec::new() };
+    let Ok(dir) = std::fs::read_dir("/run/udev/data") else {
+        return Vec::new();
+    };
     let mut out: Vec<(Volume, String)> = dir
         .flatten()
         .filter_map(|e| {
             let file = e.file_name().to_string_lossy().into_owned();
             let text = std::fs::read_to_string(e.path()).ok()?;
-            let serial = text.lines().find_map(|l| l.strip_prefix("E:ID_SERIAL_SHORT=")).unwrap_or("").to_string();
+            let serial = text
+                .lines()
+                .find_map(|l| l.strip_prefix("E:ID_SERIAL_SHORT="))
+                .unwrap_or("")
+                .to_string();
             Some((mtp_from_udev(&file, &text)?, serial))
         })
         .collect();
@@ -181,11 +223,17 @@ fn mtp_detected() -> Vec<(Volume, String)> {
 // An entry disappears as soon as the device is no longer plugged in.
 // Kept in $XDG_RUNTIME_DIR (erased at logout), so shared by all Casier windows.
 fn ejected_file() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())).join("fili-file-ejected")
+    std::path::PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into()))
+        .join("fili-file-ejected")
 }
 
 fn read_ejected() -> Vec<String> {
-    std::fs::read_to_string(ejected_file()).unwrap_or_default().lines().filter(|l| !l.is_empty()).map(String::from).collect()
+    std::fs::read_to_string(ejected_file())
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 fn write_ejected(list: &[String]) {
@@ -195,9 +243,19 @@ fn write_ejected(list: &[String]) {
 // Ejecting a gvfs mount "mtp:host=VENDOR_MODEL_SERIAL": hides the device that carries this serial number
 // (failing to recognize it, all the ones that are plugged in)
 fn mtp_ejected(mount_path: &str) {
-    let Some(host) = mount_path.rsplit('/').next().filter(|n| n.starts_with("mtp:")) else { return };
+    let Some(host) = mount_path
+        .rsplit('/')
+        .next()
+        .filter(|n| n.starts_with("mtp:"))
+    else {
+        return;
+    };
     let all = mtp_detected();
-    let mut hit: Vec<&Volume> = all.iter().filter(|(_, s)| !s.is_empty() && host.ends_with(s.as_str())).map(|(v, _)| v).collect();
+    let mut hit: Vec<&Volume> = all
+        .iter()
+        .filter(|(_, s)| !s.is_empty() && host.ends_with(s.as_str()))
+        .map(|(v, _)| v)
+        .collect();
     if hit.is_empty() {
         hit = all.iter().map(|(v, _)| v).collect();
     }
@@ -219,10 +277,16 @@ pub fn mtp_devices() -> Vec<Volume> {
         write_ejected(&ejected);
     }
     // Already mounted (gvfs "mtp:host=…" entry): the sidebar shows that one
-    if std::fs::read_dir(gvfs_dir()).is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("mtp:"))) {
+    if std::fs::read_dir(gvfs_dir()).is_ok_and(|d| {
+        d.flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("mtp:"))
+    }) {
         return Vec::new();
     }
-    all.into_iter().map(|(v, _)| v).filter(|v| !ejected.contains(&v.dev)).collect()
+    all.into_iter()
+        .map(|(v, _)| v)
+        .filter(|v| !ejected.contains(&v.dev))
+        .collect()
 }
 
 // Address to mount for a device: "Volume(0): … unix-device: '/dev/bus/usb/004/011' … activation_root=mtp://X/" (gio mount -li)
@@ -233,7 +297,9 @@ pub fn mtp_root(listing: &str, device: &str) -> Option<String> {
         if l.starts_with("Volume(") || l.starts_with("Mount(") || l.starts_with("Drive(") {
             found = false;
         }
-        if l.strip_prefix("unix-device:").is_some_and(|d| d.trim().trim_matches('\'') == device) {
+        if l.strip_prefix("unix-device:")
+            .is_some_and(|d| d.trim().trim_matches('\'') == device)
+        {
             found = true;
         }
         if found && let Some(root) = l.strip_prefix("activation_root=") {
@@ -244,42 +310,71 @@ pub fn mtp_root(listing: &str, device: &str) -> Option<String> {
 }
 
 fn mount_mtp(device: &str) -> Result<String, String> {
-    let listing = Command::new("gio").args(["mount", "-li"]).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    let listing = Command::new("gio")
+        .args(["mount", "-li"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
     let uri = mtp_root(&String::from_utf8_lossy(&listing.stdout), device)
         .ok_or_else(|| tr("Unlock the device and choose File Transfer (MTP) mode").to_string())?;
-    let o = Command::new("gio").args(["mount", &uri]).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    let o = Command::new("gio")
+        .args(["mount", &uri])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
     if !o.status.success() {
         let err = String::from_utf8_lossy(&o.stderr);
-        return Err(if err.to_lowercase().contains("mtp") || err.contains("busy") || err.contains("Unable") {
-            tr("Unlock the device and choose File Transfer (MTP) mode").to_string()
-        } else {
-            err.trim().rsplit(": ").next().unwrap_or("").to_string()
-        });
+        return Err(
+            if err.to_lowercase().contains("mtp") || err.contains("busy") || err.contains("Unable")
+            {
+                tr("Unlock the device and choose File Transfer (MTP) mode").to_string()
+            } else {
+                err.trim().rsplit(": ").next().unwrap_or("").to_string()
+            },
+        );
     }
     std::fs::read_dir(gvfs_dir())
         .ok()
-        .and_then(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| n.starts_with("mtp:")))
+        .and_then(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .find(|n| n.starts_with("mtp:"))
+        })
         .map(|n| format!("{}/{n}", gvfs_dir()))
         .ok_or_else(|| tr("Mounted, but the folder was not found").to_string())
 }
 
 fn run_plain(prog: &str, args: &[&str]) -> Result<(), String> {
-    let o = Command::new(prog).args(args).output().map_err(|e| e.to_string())?;
+    let o = Command::new(prog)
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
     if o.status.success() {
         Ok(())
     } else {
-        Err(String::from_utf8_lossy(&o.stderr).trim().rsplit(": ").next().unwrap_or("").to_string())
+        Err(String::from_utf8_lossy(&o.stderr)
+            .trim()
+            .rsplit(": ")
+            .next()
+            .unwrap_or("")
+            .to_string())
     }
 }
 
 fn gvfs_dir() -> String {
-    format!("{}/gvfs", std::env::var("XDG_RUNTIME_DIR").unwrap_or_default())
+    format!(
+        "{}/gvfs",
+        std::env::var("XDG_RUNTIME_DIR").unwrap_or_default()
+    )
 }
 
 // Readable name of a gvfs folder: "smb-share:server=nas,share=docs" -> "docs on nas", "sftp:host=nas,user=ana" -> "nas (sftp)"
 pub fn gvfs_name(entry: &str) -> String {
     let (scheme, rest) = entry.split_once(':').unwrap_or((entry, ""));
-    let get = |k: &str| rest.split(',').find_map(|kv| kv.strip_prefix(&format!("{k}=")).map(str::to_string));
+    let get = |k: &str| {
+        rest.split(',')
+            .find_map(|kv| kv.strip_prefix(&format!("{k}=")).map(str::to_string))
+    };
     let host = get("server").or_else(|| get("host")).unwrap_or_default();
     // Phone: "SAMSUNG_Android_RF8N…" -> "SAMSUNG Android RF8N…"
     if scheme == "mtp" && !host.is_empty() {
@@ -295,7 +390,9 @@ pub fn gvfs_name(entry: &str) -> String {
 // The mount folder of gvfs that contains `path` ("$XDG_RUNTIME_DIR/gvfs/smb-share:server=…"), or "" outside gvfs
 pub fn gvfs_root(path: &str) -> String {
     let dir = gvfs_dir();
-    let Some(rest) = path.strip_prefix(&format!("{dir}/")) else { return String::new() };
+    let Some(rest) = path.strip_prefix(&format!("{dir}/")) else {
+        return String::new();
+    };
     match rest.split('/').next().filter(|n| !n.is_empty()) {
         Some(name) => format!("{dir}/{name}"),
         None => String::new(),
@@ -309,24 +406,38 @@ pub fn display_name(path: &str) -> String {
     if !root.is_empty() && root == path.trim_end_matches('/') {
         let entry = root.rsplit('/').next().unwrap_or_default();
         let rest = entry.split_once(':').map_or("", |(_, r)| r);
-        let get = |k: &str| rest.split(',').find_map(|kv| kv.strip_prefix(&format!("{k}=")).map(str::to_string));
+        let get = |k: &str| {
+            rest.split(',')
+                .find_map(|kv| kv.strip_prefix(&format!("{k}=")).map(str::to_string))
+        };
         return match (entry.starts_with("smb-share:"), get("share"), get("server")) {
-            (true, Some(share), Some(host)) if !host.is_empty() => trf("%1 on %2", &[&share, &server_name(&host)]),
+            (true, Some(share), Some(host)) if !host.is_empty() => {
+                trf("%1 on %2", &[&share, &server_name(&host)])
+            }
             _ => gvfs_name(entry),
         };
     }
-    Path::new(path).file_name().map_or(path.to_string(), |n| n.to_string_lossy().into_owned())
+    Path::new(path)
+        .file_name()
+        .map_or(path.to_string(), |n| n.to_string_lossy().into_owned())
 }
 
 // Gvfs mounts in progress (FUSE path) and network system mounts, for the sidebar
 pub fn network() -> Vec<Volume> {
     let mut out = Vec::new();
     if let Ok(dir) = std::fs::read_dir(gvfs_dir()) {
-        let mut entries: Vec<String> = dir.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut entries: Vec<String> = dir
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         entries.sort();
         for e in entries {
             let path = format!("{}/{e}", gvfs_dir());
-            out.push(Volume { dev: format!("{GVFS}{path}"), name: gvfs_name(&e), mount: Some(path) });
+            out.push(Volume {
+                dev: format!("{GVFS}{path}"),
+                name: gvfs_name(&e),
+                mount: Some(path),
+            });
         }
     }
     if let Ok(text) = std::fs::read_to_string("/proc/self/mounts") {
@@ -345,8 +456,14 @@ pub fn system_network(mounts: &str) -> Vec<Volume> {
         }
         let unescape = |s: &str| s.replace("\\040", " ");
         let (source, point) = (unescape(f[0]), unescape(f[1]));
-        let name = Path::new(&point).file_name().map_or(source.clone(), |n| n.to_string_lossy().into_owned());
-        out.push(Volume { dev: format!("{NET}{point}"), name: format!("{name} ({source})"), mount: Some(point) });
+        let name = Path::new(&point)
+            .file_name()
+            .map_or(source.clone(), |n| n.to_string_lossy().into_owned());
+        out.push(Volume {
+            dev: format!("{NET}{point}"),
+            name: format!("{name} ({source})"),
+            mount: Some(point),
+        });
     }
     out
 }
@@ -380,16 +497,29 @@ pub fn run_mount(cmd: &mut Command, user: &str, password: &str) -> Result<(), St
 // ended; never a password). Kept small. It is what to read when a server will not connect.
 fn journal(line: &str) {
     use std::io::Write as _;
-    let cache = std::env::var("XDG_CACHE_HOME").ok().filter(|v| !v.is_empty()).or_else(|| std::env::var("HOME").ok().map(|h| format!("{h}/.cache")));
+    let cache = std::env::var("XDG_CACHE_HOME")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var("HOME").ok().map(|h| format!("{h}/.cache")));
     let Some(cache) = cache else { return };
     let dir = std::path::PathBuf::from(cache).join("fili-file");
     let _ = std::fs::create_dir_all(&dir);
     let file = dir.join("connect.log");
-    if std::fs::metadata(&file).map(|m| m.len() > 64 * 1024).unwrap_or(false) {
+    if std::fs::metadata(&file)
+        .map(|m| m.len() > 64 * 1024)
+        .unwrap_or(false)
+    {
         let _ = std::fs::remove_file(&file);
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
-        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         let _ = writeln!(f, "[{secs}] {line}");
     }
 }
@@ -397,7 +527,16 @@ fn journal(line: &str) {
 // Like run_mount, and returns what the command printed (questions included). A password asked a second time means the
 // first one was refused: that fails at once instead of answering the same thing until the time is out.
 fn run_gio(cmd: &mut Command, user: &str, password: &str) -> Result<String, String> {
-    journal(&format!("run {:?} (user {:?}, password {})", cmd, user, if password.is_empty() { "empty" } else { "given" }));
+    journal(&format!(
+        "run {:?} (user {:?}, password {})",
+        cmd,
+        user,
+        if password.is_empty() {
+            "empty"
+        } else {
+            "given"
+        }
+    ));
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -437,8 +576,18 @@ fn run_gio(cmd: &mut Command, user: &str, password: &str) -> Result<String, Stri
             output.push_str(&String::from_utf8_lossy(&chunk));
             journal(&format!("gio said {:?}", chunk_text(&chunk)));
             if let Some(reply) = answer(&seen, user, password) {
-                journal(&format!("answering the question {:?} with {}", seen.rsplit('\n').next().unwrap_or(""), reply_kind(&seen, &reply)));
-                if seen.rsplit('\n').next().unwrap_or("").to_lowercase().starts_with("password") {
+                journal(&format!(
+                    "answering the question {:?} with {}",
+                    seen.rsplit('\n').next().unwrap_or(""),
+                    reply_kind(&seen, &reply)
+                ));
+                if seen
+                    .rsplit('\n')
+                    .next()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .starts_with("password")
+                {
                     password_answers += 1;
                     if password_answers > 1 {
                         let _ = child.kill();
@@ -485,7 +634,9 @@ fn finish(full: &str, host: &str, user: &str, password: &str, remember_password:
     remember_server(&server_uri(full));
     if remember_password && !user.is_empty() && !password.is_empty() {
         if let Err(e) = crate::creds::store(host, user, password) {
-            journal(&format!("the password could not be kept in the keyring: {e}"));
+            journal(&format!(
+                "the password could not be kept in the keyring: {e}"
+            ));
         }
     }
 }
@@ -495,7 +646,12 @@ fn shares_from(output: &str) -> Vec<String> {
     output
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.contains(':') && !l.starts_with("Authentication") && !l.ends_with('$'))
+        .filter(|l| {
+            !l.is_empty()
+                && !l.contains(':')
+                && !l.starts_with("Authentication")
+                && !l.ends_with('$')
+        })
         .map(String::from)
         .collect()
 }
@@ -509,7 +665,11 @@ const MAX_SHARES: usize = 8;
 fn list_commands(root: &str) -> [Vec<String>; 2] {
     let unbuffered = Command::new("stdbuf").arg("--version").output().is_ok();
     let build = |verb: &str| -> Vec<String> {
-        let mut v: Vec<String> = if unbuffered { vec!["stdbuf".into(), "-o0".into()] } else { vec![] };
+        let mut v: Vec<String> = if unbuffered {
+            vec!["stdbuf".into(), "-o0".into()]
+        } else {
+            vec![]
+        };
         v.extend(["gio".to_string(), verb.to_string(), root.to_string()]);
         v
     };
@@ -526,7 +686,11 @@ fn command_of(argv: &[String]) -> Command {
 pub fn list_shares(root: &str, user: &str, password: &str) -> Result<Vec<String>, String> {
     let [mount, list] = list_commands(root);
     run_gio(&mut command_of(&mount), user, password)?;
-    Ok(shares_from(&run_gio(&mut command_of(&list), user, password)?))
+    Ok(shares_from(&run_gio(
+        &mut command_of(&list),
+        user,
+        password,
+    )?))
 }
 
 // The shares of a server with the password kept in the keyring (anonymous listing otherwise)
@@ -545,9 +709,21 @@ pub fn unmounted_share_uri(path: &str) -> Option<String> {
     if Path::new(&format!("{}/{name}", gvfs_dir())).exists() {
         return None;
     }
-    let field = |k: &str| fields.split(',').find_map(|p| p.strip_prefix(&format!("{k}="))).unwrap_or("").to_string();
+    let field = |k: &str| {
+        fields
+            .split(',')
+            .find_map(|p| p.strip_prefix(&format!("{k}=")))
+            .unwrap_or("")
+            .to_string()
+    };
     let (host, share, user) = (field("server"), field("share"), field("user"));
-    (!host.is_empty() && !share.is_empty()).then(|| if user.is_empty() { format!("smb://{host}/{share}") } else { format!("smb://{user}@{host}/{share}") })
+    (!host.is_empty() && !share.is_empty()).then(|| {
+        if user.is_empty() {
+            format!("smb://{host}/{share}")
+        } else {
+            format!("smb://{user}@{host}/{share}")
+        }
+    })
 }
 
 fn connect_shares(root: &str, user: &str, password: &str) -> Result<String, String> {
@@ -576,7 +752,13 @@ fn servers_file() -> std::path::PathBuf {
 }
 
 fn read_servers() -> Vec<String> {
-    std::fs::read_to_string(servers_file()).unwrap_or_default().lines().map(str::trim).filter(|l| l.contains("://")).map(String::from).collect()
+    std::fs::read_to_string(servers_file())
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.contains("://"))
+        .map(String::from)
+        .collect()
 }
 
 fn write_servers(list: &[String]) {
@@ -589,8 +771,12 @@ fn write_servers(list: &[String]) {
 
 // "smb://ana:secret@nas/docs" -> "smb://ana@nas/docs"
 pub fn without_password(uri: &str) -> String {
-    let Some((scheme, rest)) = uri.split_once("://") else { return uri.to_string() };
-    let (auth, tail) = rest.split_once('/').map_or((rest, None), |(a, t)| (a, Some(t)));
+    let Some((scheme, rest)) = uri.split_once("://") else {
+        return uri.to_string();
+    };
+    let (auth, tail) = rest
+        .split_once('/')
+        .map_or((rest, None), |(a, t)| (a, Some(t)));
     let auth = match auth.rsplit_once('@') {
         Some((user, host)) => format!("{}@{host}", user.split(':').next().unwrap_or("")),
         None => auth.to_string(),
@@ -626,10 +812,18 @@ pub fn server_mounts(paths: &[String], host: &str, user: &str) -> Vec<String> {
         .iter()
         .filter(|p| {
             let entry = p.rsplit('/').next().unwrap_or("");
-            let Some((_, rest)) = entry.split_once(':') else { return false };
-            let get = |k: &str| rest.split(',').find_map(|kv| kv.strip_prefix(&format!("{k}=")));
-            let same_host = get("server").or_else(|| get("host")).is_some_and(|h| h.eq_ignore_ascii_case(host));
-            same_host && (user.is_empty() || get("user").is_some_and(|u| u.eq_ignore_ascii_case(user)))
+            let Some((_, rest)) = entry.split_once(':') else {
+                return false;
+            };
+            let get = |k: &str| {
+                rest.split(',')
+                    .find_map(|kv| kv.strip_prefix(&format!("{k}=")))
+            };
+            let same_host = get("server")
+                .or_else(|| get("host"))
+                .is_some_and(|h| h.eq_ignore_ascii_case(host));
+            same_host
+                && (user.is_empty() || get("user").is_some_and(|u| u.eq_ignore_ascii_case(user)))
         })
         .cloned()
         .collect()
@@ -639,7 +833,10 @@ pub fn server_mounts(paths: &[String], host: &str, user: &str) -> Vec<String> {
 pub fn share_name(path: &str) -> Option<String> {
     let entry = path.rsplit('/').next()?;
     let rest = entry.strip_prefix("smb-share:")?;
-    rest.split(',').find_map(|kv| kv.strip_prefix("share=")).filter(|s| !s.is_empty()).map(String::from)
+    rest.split(',')
+        .find_map(|kv| kv.strip_prefix("share="))
+        .filter(|s| !s.is_empty())
+        .map(String::from)
 }
 
 // Remembered servers that are not connected (a gvfs mount talks about the same host, and the same share for SMB)
@@ -659,11 +856,29 @@ pub fn saved_servers() -> Vec<Volume> {
     let mut uris: Vec<String> = read_servers().iter().map(|u| server_uri(u)).collect();
     for v in network() {
         // smb-share:server=nas,share=docs,user=ana
-        let Some(name) = v.mount.as_deref().and_then(|m| m.rsplit('/').next().filter(|n| n.starts_with("smb-share:"))) else { continue };
-        let field = |k: &str| name.split(',').find_map(|p| p.trim_start_matches("smb-share:").strip_prefix(&format!("{k}="))).unwrap_or("").to_string();
+        let Some(name) = v
+            .mount
+            .as_deref()
+            .and_then(|m| m.rsplit('/').next().filter(|n| n.starts_with("smb-share:")))
+        else {
+            continue;
+        };
+        let field = |k: &str| {
+            name.split(',')
+                .find_map(|p| {
+                    p.trim_start_matches("smb-share:")
+                        .strip_prefix(&format!("{k}="))
+                })
+                .unwrap_or("")
+                .to_string()
+        };
         let (host, user) = (field("server"), field("user"));
         if !host.is_empty() {
-            uris.push(if user.is_empty() { format!("smb://{host}/") } else { format!("smb://{user}@{host}/") });
+            uris.push(if user.is_empty() {
+                format!("smb://{host}/")
+            } else {
+                format!("smb://{user}@{host}/")
+            });
         }
     }
     let mut seen: Vec<String> = Vec::new();
@@ -678,7 +893,11 @@ pub fn saved_servers() -> Vec<Volume> {
         })
         .map(|u| {
             let (_, host, _) = address_parts(&u);
-            Volume { dev: format!("{SRV}{u}"), name: server_name(&host), mount: None }
+            Volume {
+                dev: format!("{SRV}{u}"),
+                name: server_name(&host),
+                mount: None,
+            }
         })
         .collect()
 }
@@ -694,7 +913,11 @@ pub fn address_parts(uri: &str) -> (String, String, String) {
     let rest = uri.split_once("://").map_or(uri, |(_, r)| r);
     let (auth, path) = rest.split_once('/').unwrap_or((rest, ""));
     match auth.rsplit_once('@') {
-        Some((user, host)) => (user.split(':').next().unwrap_or("").to_string(), host.to_string(), path.to_string()),
+        Some((user, host)) => (
+            user.split(':').next().unwrap_or("").to_string(),
+            host.to_string(),
+            path.to_string(),
+        ),
         None => (String::new(), auth.to_string(), path.to_string()),
     }
 }
@@ -703,24 +926,52 @@ pub fn address_parts(uri: &str) -> (String, String, String) {
 pub fn server_uri(uri: &str) -> String {
     let scheme = uri.split_once("://").map_or("smb", |(s, _)| s);
     let (user, host, _) = address_parts(uri);
-    if user.is_empty() { format!("{scheme}://{host}/") } else { format!("{scheme}://{user}@{host}/") }
+    if user.is_empty() {
+        format!("{scheme}://{host}/")
+    } else {
+        format!("{scheme}://{user}@{host}/")
+    }
 }
 
 // Like connect. Without a password, the one kept in the keyring for this user on this host is used; `remember` keeps the
 // password that worked there for next time.
-pub fn connect_with(uri: &str, user: &str, password: &str, remember: bool) -> Result<String, String> {
+pub fn connect_with(
+    uri: &str,
+    user: &str,
+    password: &str,
+    remember: bool,
+) -> Result<String, String> {
     let uri = uri.trim();
-    let Some((scheme, rest)) = uri.split_once("://").filter(|(s, r)| !s.is_empty() && !r.is_empty()) else {
+    let Some((scheme, rest)) = uri
+        .split_once("://")
+        .filter(|(s, r)| !s.is_empty() && !r.is_empty())
+    else {
         return Err(tr("Enter an address such as smb://server/share or sftp://server").to_string());
     };
     let (uri_user, host, _) = address_parts(uri);
-    let user = if user.is_empty() { uri_user } else { user.to_string() };
+    let user = if user.is_empty() {
+        uri_user
+    } else {
+        user.to_string()
+    };
     let user = user.as_str();
-    let kept = if password.is_empty() { crate::creds::lookup(&host, user) } else { None };
+    let kept = if password.is_empty() {
+        crate::creds::lookup(&host, user)
+    } else {
+        None
+    };
     let password = kept.as_deref().unwrap_or(password);
-    let full = if !user.is_empty() && !rest.contains('@') { format!("{scheme}://{user}@{rest}") } else { uri.to_string() };
+    let full = if !user.is_empty() && !rest.contains('@') {
+        format!("{scheme}://{user}@{rest}")
+    } else {
+        uri.to_string()
+    };
     // An SMB server without a share has no folder to open: connect its shares instead (the first one opens)
-    if scheme == "smb" && rest.split_once('/').map_or(true, |(_, path)| path.trim_matches('/').is_empty()) {
+    if scheme == "smb"
+        && rest
+            .split_once('/')
+            .map_or(true, |(_, path)| path.trim_matches('/').is_empty())
+    {
         let folder = connect_shares(&full, user, password)?;
         finish(&full, &host, user, password, remember && kept.is_none());
         return Ok(folder);
@@ -739,11 +990,22 @@ pub fn connect_with(uri: &str, user: &str, password: &str, remember: bool) -> Re
     finish(&full, &host, user, password, remember && kept.is_none());
     // The new gvfs folder; otherwise the one that talks about the same host (already mounted)
     let now = network();
-    let host = rest.split('/').next().unwrap_or("").rsplit('@').next().unwrap_or("").to_string();
+    let host = rest
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .rsplit('@')
+        .next()
+        .unwrap_or("")
+        .to_string();
     now.iter()
         .filter_map(|v| v.mount.clone())
         .find(|m| !before.contains(m))
-        .or_else(|| now.iter().filter_map(|v| v.mount.clone()).find(|m| m.contains(&host)))
+        .or_else(|| {
+            now.iter()
+                .filter_map(|v| v.mount.clone())
+                .find(|m| m.contains(&host))
+        })
         .ok_or_else(|| tr("Mounted, but the folder was not found").to_string())
 }
 
@@ -753,8 +1015,14 @@ mod tests {
 
     #[test]
     fn share_name_in_the_sidebar() {
-        assert_eq!(share_name("/run/user/1000/gvfs/smb-share:server=nas,share=docs,user=ana").as_deref(), Some("docs"));
-        assert_eq!(share_name("/run/user/1000/gvfs/sftp:host=nas,user=ana"), None);
+        assert_eq!(
+            share_name("/run/user/1000/gvfs/smb-share:server=nas,share=docs,user=ana").as_deref(),
+            Some("docs")
+        );
+        assert_eq!(
+            share_name("/run/user/1000/gvfs/sftp:host=nas,user=ana"),
+            None
+        );
         assert_eq!(share_name("/x/smb-share:server=nas,user=ana"), None);
     }
 
@@ -769,7 +1037,10 @@ mod tests {
             p("sftp:host=192.0.2.10,user=Ana"),
         ];
         let got = server_mounts(&paths, "192.0.2.10", "Ana");
-        assert_eq!(got, vec![paths[0].clone(), paths[1].clone(), paths[4].clone()]);
+        assert_eq!(
+            got,
+            vec![paths[0].clone(), paths[1].clone(), paths[4].clone()]
+        );
         // Without a user in the address: every mount of the host
         assert_eq!(server_mounts(&paths, "192.0.2.10", "").len(), 4);
         assert!(server_mounts(&paths, "nowhere", "").is_empty());
@@ -791,19 +1062,38 @@ mod tests {
         let phone = "I:1\nE:ID_MTP_DEVICE=1\nE:ID_MODEL_ENC=Pixel\\x206\nE:ID_BUS=usb\n";
         // c189:133 = bus 2, appareil 6
         let v = mtp_from_udev("c189:133", phone).unwrap();
-        assert_eq!(v, Volume { dev: "mtp:/dev/bus/usb/002/006".into(), name: "Pixel 6".into(), mount: None });
+        assert_eq!(
+            v,
+            Volume {
+                dev: "mtp:/dev/bus/usb/002/006".into(),
+                name: "Pixel 6".into(),
+                mount: None
+            }
+        );
         let listing = "Volume(0): Pixel 6\n  ids:\n   unix-device: '/dev/bus/usb/002/006'\n  activation_root=mtp://G_Pixel_6_ABC/\nVolume(1): autre\n   unix-device: '/dev/bus/usb/001/002'\n  activation_root=mtp://X/\n";
-        assert_eq!(mtp_root(listing, "/dev/bus/usb/002/006").as_deref(), Some("mtp://G_Pixel_6_ABC/"));
-        assert_eq!(mtp_root(listing, "/dev/bus/usb/001/002").as_deref(), Some("mtp://X/"));
+        assert_eq!(
+            mtp_root(listing, "/dev/bus/usb/002/006").as_deref(),
+            Some("mtp://G_Pixel_6_ABC/")
+        );
+        assert_eq!(
+            mtp_root(listing, "/dev/bus/usb/001/002").as_deref(),
+            Some("mtp://X/")
+        );
         assert_eq!(mtp_root(listing, "/dev/bus/usb/009/009"), None);
         assert_eq!(mtp_from_udev("c189:0", "E:ID_BUS=usb\n"), None);
         assert_eq!(mtp_from_udev("b8:0", phone), None);
-        assert_eq!(gvfs_name("mtp:host=SAMSUNG_Android_RF8N"), "SAMSUNG Android RF8N");
+        assert_eq!(
+            gvfs_name("mtp:host=SAMSUNG_Android_RF8N"),
+            "SAMSUNG Android RF8N"
+        );
     }
 
     #[test]
     fn server_addresses() {
-        assert_eq!(without_password("smb://ana:secret@nas/docs"), "smb://ana@nas/docs");
+        assert_eq!(
+            without_password("smb://ana:secret@nas/docs"),
+            "smb://ana@nas/docs"
+        );
         assert_eq!(without_password("sftp://box"), "sftp://box");
         assert_eq!(without_password("ftp://u:p@h"), "ftp://u@h");
     }
@@ -819,8 +1109,22 @@ mod tests {
         );
         let v = parse(text);
         assert_eq!(v.len(), 2);
-        assert_eq!(v[0], Volume { dev: "/dev/sda1".into(), name: "CL USB".into(), mount: Some("/run/media/t/CL USB".into()) });
-        assert_eq!(v[1], Volume { dev: "/dev/sdb1".into(), name: "1.8T volume".into(), mount: None });
+        assert_eq!(
+            v[0],
+            Volume {
+                dev: "/dev/sda1".into(),
+                name: "CL USB".into(),
+                mount: Some("/run/media/t/CL USB".into())
+            }
+        );
+        assert_eq!(
+            v[1],
+            Volume {
+                dev: "/dev/sdb1".into(),
+                name: "1.8T volume".into(),
+                mount: None
+            }
+        );
     }
 
     #[test]
@@ -841,22 +1145,41 @@ mod tests {
         unsafe { std::env::set_var("FILI_LANG", "en") };
         assert_eq!(gvfs_name("smb-share:server=nas,share=docs"), "docs on nas");
         assert_eq!(gvfs_name("sftp:host=box,user=ana"), "box (sftp)");
-        assert_eq!(gvfs_name("dav:host=cloud.example,ssl=true"), "cloud.example (dav)");
+        assert_eq!(
+            gvfs_name("dav:host=cloud.example,ssl=true"),
+            "cloud.example (dav)"
+        );
         assert_eq!(gvfs_name("inconnu"), "inconnu");
         assert_eq!(display_name("/home/ana/docs"), "docs");
-        assert_eq!(display_name("/run/x/gvfs/smb-share:server=h,share=docs/sub"), "sub");
+        assert_eq!(
+            display_name("/run/x/gvfs/smb-share:server=h,share=docs/sub"),
+            "sub"
+        );
         assert_eq!(gvfs_root("/home/ana/docs"), "");
         let mounts = "/dev/nvme0n1p2 / ext4 rw 0 0\nnas:/export /mnt/nas\\040data nfs4 rw 0 0\n//srv/share /mnt/s cifs rw 0 0\n";
         let v = system_network(mounts);
         assert_eq!(v.len(), 2);
-        assert_eq!(v[0], Volume { dev: "net:/mnt/nas data".into(), name: "nas data (nas:/export)".into(), mount: Some("/mnt/nas data".into()) });
+        assert_eq!(
+            v[0],
+            Volume {
+                dev: "net:/mnt/nas data".into(),
+                name: "nas data (nas:/export)".into(),
+                mount: Some("/mnt/nas data".into())
+            }
+        );
         assert_eq!(v[1].dev, "net:/mnt/s");
     }
 
     #[test]
     fn answers_gio_questions() {
-        assert_eq!(answer("Authentication Required\nUser [ana]: ", "bob", "pw"), Some("bob".into()));
-        assert_eq!(answer("Domain [WORKGROUP]: ", "bob", "pw"), Some(String::new()));
+        assert_eq!(
+            answer("Authentication Required\nUser [ana]: ", "bob", "pw"),
+            Some("bob".into())
+        );
+        assert_eq!(
+            answer("Domain [WORKGROUP]: ", "bob", "pw"),
+            Some(String::new())
+        );
         assert_eq!(answer("x\nPassword: ", "bob", "pw"), Some("pw".into()));
         assert_eq!(answer("Anonymous? (y/n) ", "bob", "pw"), Some("n".into()));
         assert_eq!(answer("Authentication Required\n", "bob", "pw"), None);
@@ -864,7 +1187,12 @@ mod tests {
 
     #[test]
     fn shares_are_read_from_a_listing() {
-        assert_eq!(shares_from("Authentication Required\nEnter password for “nas”:\nDomain [WORKGROUP]: Password: \npublic\nSauvegarde\nIPC$\n"), vec!["public", "Sauvegarde"]);
+        assert_eq!(
+            shares_from(
+                "Authentication Required\nEnter password for “nas”:\nDomain [WORKGROUP]: Password: \npublic\nSauvegarde\nIPC$\n"
+            ),
+            vec!["public", "Sauvegarde"]
+        );
         assert!(shares_from("").is_empty());
     }
 
@@ -872,9 +1200,15 @@ mod tests {
     fn a_refused_password_fails_at_once() {
         // Asks for the password twice, like gio does when the first one is wrong
         let mut cmd = Command::new("sh");
-        cmd.args(["-c", "printf 'Password: '; read p; printf '\nPassword: '; read p; sleep 30"]);
+        cmd.args([
+            "-c",
+            "printf 'Password: '; read p; printf '\nPassword: '; read p; sleep 30",
+        ]);
         let t = Instant::now();
-        assert_eq!(run_mount(&mut cmd, "bob", "bad"), Err("Wrong user name or password".into()));
+        assert_eq!(
+            run_mount(&mut cmd, "bob", "bad"),
+            Err("Wrong user name or password".into())
+        );
         assert!(t.elapsed() < Duration::from_secs(10));
     }
 
@@ -888,9 +1222,15 @@ mod tests {
         assert_eq!(run_mount(&mut ok, "bob", "pw"), Ok(()));
         let mut bad = Command::new("sh");
         bad.args(["-c", script]);
-        assert_eq!(run_mount(&mut bad, "bob", "nope"), Err("Access denied".into()));
+        assert_eq!(
+            run_mount(&mut bad, "bob", "nope"),
+            Err("Access denied".into())
+        );
         let mut again = Command::new("sh");
-        again.args(["-c", "echo 'Error mounting location: Location is already mounted' >&2; exit 1"]);
+        again.args([
+            "-c",
+            "echo 'Error mounting location: Location is already mounted' >&2; exit 1",
+        ]);
         assert_eq!(run_mount(&mut again, "", ""), Ok(()));
     }
 }
