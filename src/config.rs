@@ -112,6 +112,11 @@ pub fn accent_tone(name: &str) -> Vec<String> {
     tones.get(name).or_else(|| tones.get("default")).cloned().unwrap_or_default()
 }
 
+// Neutral colour of the theme in use for a mode (its secondary text), None when it has none
+pub fn neutral(light: bool) -> Option<String> {
+    kit::resolve(Some(APP), if light { "light" } else { "dark" }, "default").get("text_secondary").filter(|c| kit::valid_color(c)).cloned()
+}
+
 // Theme merged by the kit's reader: the application's file over theme.toml over the theme in use ([theme] base)
 // over the reference, as JSON
 pub fn theme_json() -> String {

@@ -323,5 +323,15 @@
   "Show the sidebar": "Afficher la barre latérale",
   "Fold Sidebar to Icons": "Réduire la barre latérale en icônes",
   "Eject": "Éjecter",
-  "Forget": "Oublier"
+  "Forget": "Oublier",
+ "Change Icon": "Changer l’icône",
+ "Home": "Dossier personnel",
+ "Desktop": "Bureau",
+ "Downloads": "Téléchargements",
+ "Music": "Musique",
+ "Shared": "Partagé",
+ "Templates": "Modèles",
+ "Remote": "Distant",
+ "Cloud": "Nuage",
+ "Bookmark": "Signet"
 }

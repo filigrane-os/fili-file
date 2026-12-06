@@ -463,6 +463,13 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "removeFavorite"]
         fn remove_favorite(self: Pin<&mut Fili>, path: &QString);
+        // Icons a favorite can take: JSON [{"id","label"}]; setFavoriteIcon("" = back to its own icon) keeps the choice
+        #[qinvokable]
+        #[cxx_name = "favoriteIcons"]
+        fn favorite_icons(self: &Fili) -> QString;
+        #[qinvokable]
+        #[cxx_name = "setFavoriteIcon"]
+        fn set_favorite_icon(self: Pin<&mut Fili>, path: &QString, icon: &QString);
         // Moves a favorite one step up (-1) or down (1) inside the Favorites section; true when it moved
         #[qinvokable]
         #[cxx_name = "moveFavorite"]
@@ -768,6 +775,21 @@ fn favorites_order_file() -> PathBuf {
     crate::state::file("favorites")
 }
 
+// Icons a favorite can take (icon names): the names the sidebar glyphs know
+const FAVORITE_ICONS: [&str; 14] = [
+    "folder", "user-home", "user-desktop", "folder-documents", "folder-download", "folder-pictures", "folder-music", "folder-videos", "folder-publicshare", "folder-templates",
+    "folder-remote", "folder-cloud", "user-bookmarks", "network-workgroup",
+];
+
+// The icon the user chose for a favorite (path, then icon name per line, tab-separated)
+fn favorite_icon_file() -> PathBuf {
+    crate::state::file("favorite-icons")
+}
+
+fn favorite_icon_choices() -> Vec<(String, String)> {
+    std::fs::read_to_string(favorite_icon_file()).unwrap_or_default().lines().filter_map(|l| l.split_once('\t')).map(|(p, i)| (p.to_string(), i.to_string())).collect()
+}
+
 // Paths sorted by the saved order; the ones it does not know (new favorites) keep their order, after the known ones
 fn order_by_saved<T>(items: &mut [T], path_of: impl Fn(&T) -> &str, saved: &[String]) {
     items.sort_by_key(|i| saved.iter().position(|s| s == path_of(i)).unwrap_or(usize::MAX));
@@ -811,6 +833,12 @@ fn favorite_items() -> Vec<(String, String, &'static str, bool)> {
         let label = if label.is_empty() { volumes::display_name(&p) } else { label };
         let icon = if label.to_lowercase().contains("icloud") { "folder-cloud" } else { "folder" };
         out.push((label, p, icon, true));
+    }
+    let chosen = favorite_icon_choices();
+    for item in &mut out {
+        if let Some(icon) = chosen.iter().find(|(p, _)| *p == item.1).and_then(|(_, i)| FAVORITE_ICONS.iter().find(|n| *n == i)) {
+            item.2 = icon;
+        }
     }
     let saved: Vec<String> = std::fs::read_to_string(favorites_order_file()).unwrap_or_default().lines().map(String::from).collect();
     order_by_saved(&mut out, |i| &i.1, &saved);
@@ -3673,6 +3701,41 @@ impl Fili {
         let p = path.to_string();
         let list: Vec<(String, String)> = bookmarks().into_iter().filter(|(b, _)| *b != p).collect();
         if write_bookmarks(&list).is_ok() {
+            self.as_mut().places_changed();
+        }
+    }
+
+    pub fn favorite_icons(&self) -> QString {
+        // Labels in the order of FAVORITE_ICONS
+        let labels = [
+            i18n::tr("Folder"),
+            i18n::tr("Home"),
+            i18n::tr("Desktop"),
+            i18n::tr("Documents"),
+            i18n::tr("Downloads"),
+            i18n::tr("Pictures"),
+            i18n::tr("Music"),
+            i18n::tr("Videos"),
+            i18n::tr("Shared"),
+            i18n::tr("Templates"),
+            i18n::tr("Remote"),
+            i18n::tr("Cloud"),
+            i18n::tr("Bookmark"),
+            i18n::tr("Network"),
+        ];
+        let items: Vec<String> = FAVORITE_ICONS.iter().zip(labels).map(|(n, l)| format!("{{\"id\":{},\"label\":{}}}", json(n), json(&l))).collect();
+        QString::from(&format!("[{}]", items.join(",")))
+    }
+
+    pub fn set_favorite_icon(mut self: Pin<&mut Self>, path: &QString, icon: &QString) {
+        let (p, icon) = (path.to_string(), icon.to_string());
+        let mut list: Vec<(String, String)> = favorite_icon_choices().into_iter().filter(|(b, _)| *b != p).collect();
+        if FAVORITE_ICONS.contains(&icon.as_str()) {
+            list.push((p, icon));
+        }
+        let text: String = list.iter().map(|(p, i)| format!("{p}\t{i}\n")).collect();
+        let file = favorite_icon_file();
+        if file.parent().is_none_or(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&file, text).is_ok() {
             self.as_mut().places_changed();
         }
     }

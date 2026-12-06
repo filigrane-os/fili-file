@@ -111,40 +111,6 @@ fn recolor_svg(svg: &str, color: &str) -> String {
     out
 }
 
-// Every 6-digit color of an SVG but black turned into `color` darkened by its own luminance relative to the brightest color
-// of the file: a drawn icon (the theme's blank document) takes the accent and keeps its shading
-fn shade_svg(svg: &str, color: &str) -> String {
-    let rgb = |h: &str| -> Option<[f64; 3]> {
-        let v: Vec<f64> = (0..3).map(|i| u8::from_str_radix(h.get(2 * i..2 * i + 2)?, 16).ok().map(f64::from)).collect::<Option<_>>()?;
-        Some([v[0], v[1], v[2]])
-    };
-    let luma = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let Some(target) = rgb(&color[1..]) else { return svg.to_string() };
-    let hexes = |s: &str| -> Vec<(usize, String)> {
-        s.match_indices('#')
-            .filter_map(|(i, _)| {
-                let h: String = s[i + 1..].chars().take_while(char::is_ascii_hexdigit).collect();
-                (h.len() == 6).then_some((i, h))
-            })
-            .collect()
-    };
-    let max = hexes(svg).iter().filter_map(|(_, h)| rgb(h)).map(luma).fold(0.0, f64::max);
-    if max <= 0.0 {
-        return svg.to_string();
-    }
-    let mut out = svg.to_string();
-    for (i, h) in hexes(svg).into_iter().rev() {
-        let Some(c) = rgb(&h) else { continue };
-        if luma(c) == 0.0 {
-            continue;
-        }
-        let k = (luma(c) / max).sqrt();
-        let n = target.map(|v| (v * k).round().clamp(0.0, 255.0) as u8);
-        out.replace_range(i + 1..i + 7, &format!("{:02x}{:02x}{:02x}", n[0], n[1], n[2]));
-    }
-    out
-}
-
 // Recolored copy of an SVG in the tint cache, named after the color and the path; the original URL if the copy fails
 fn recolored(path: &str, color: &str) -> String {
     let Some(dir) = tint_dir() else { return format!("file://{path}") };
@@ -271,33 +237,14 @@ pub fn tint(url: &str, accent: &str, light: bool) -> String {
         }
     }
     // The default accent is sand in dark mode and slate in light mode
-    let accent = match (accent, light) {
-        ("default", false) => "sable",
-        ("default", true) => "ardoise",
-        _ => accent,
-    };
-    // Symbolic file type icon: in the accent colour of the mode, like the folders and the sidebar glyphs
+    // (the reference theme's own accent: another theme's default, luxe's gold for one, is recoloured instead)
+    let reference = if light { "ardoise" } else { "sable" };
+    let accent = if accent == "default" && crate::config::accent_tone("default") == crate::config::accent_tone(reference) { reference } else { accent };
+    // Symbolic file type icon: neutral (the theme's secondary text colour), so a file never looks like a folder
     if let Some(path) = url.strip_prefix("file://").filter(|p| p.ends_with("-symbolic.svg")) {
-        let tone = crate::config::accent_tone(accent);
         let fallback = if light { "#4f5e70" } else { "#a9b8c8" };
-        return recolored(path, tone.get(if light { 2 } else { 0 }).map(String::as_str).unwrap_or(fallback));
-    }
-    // The theme's generic file icon (X-Fili-FileIcon, and its "-light" variant): in the accent colour, shading kept
-    if let (Some(name), Some(path)) = (file_name(), url.strip_prefix("file://").filter(|p| p.ends_with(".svg"))) {
-        let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-        if stem == name || stem.strip_suffix("-light") == Some(name) {
-            let tone = crate::config::accent_tone(accent);
-            if let (Some(front), Some(dir)) = (tone.get(if light { 2 } else { 0 }), tint_dir()) {
-                let out = format!("{dir}/shade-{}-{}", &front[1..], path.trim_start_matches('/').replace('/', "_"));
-                if !Path::new(&out).exists() {
-                    let Ok(svg) = fs::read_to_string(path) else { return url.to_string() };
-                    if fs::create_dir_all(&dir).and_then(|_| fs::write(&out, shade_svg(&svg, front))).is_err() {
-                        return url.to_string();
-                    }
-                }
-                return format!("file://{out}");
-            }
-        }
+        let neutral = crate::config::neutral(light).unwrap_or_else(|| fallback.to_string());
+        return recolored(path, &neutral);
     }
     let Some(path) = url.strip_prefix("file://").filter(|p| p.contains("/folder-blue") && p.ends_with(".svg")) else {
         return url.to_string();
@@ -337,24 +284,13 @@ mod tests {
     }
 
     #[test]
-    fn shading_keeps_the_relative_luminance_and_black() {
-        let svg = "<stop stop-color=\"#ffffff\"/><stop stop-color=\"#404040\"/><path fill=\"#000000\"/>";
-        let out = shade_svg(svg, "#a3bfa8");
-        assert!(out.contains("#a3bfa8"), "{out}");
-        assert!(out.contains("#000000"), "black stays");
-        assert!(!out.contains("#404040") && !out.contains("#ffffff"));
-    }
-
-    #[test]
-    fn symbolic_file_icons_take_the_accent_of_the_mode() {
+    fn symbolic_file_icons_stay_neutral_whatever_the_accent() {
         let dir = std::env::temp_dir().join(format!("fili-accent-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("text-x-generic-symbolic.svg"), "<path fill=\"#222222\"/>").unwrap();
         let url = format!("file://{}/text-x-generic-symbolic.svg", dir.display());
-        // sauge: [dark, dark bright, light, light bright] of the default theme
-        assert!(tint(&url, "sauge", false).contains("/a3bfa8-"), "{}", tint(&url, "sauge", false));
-        assert!(tint(&url, "sauge", true).contains("/4a7354-"));
-        assert!(tint(&url, "default", false).contains("/d2bf92-"), "default accent: sand in dark mode");
+        // The tint depends on the mode only, not on the accent
+        assert_eq!(tint(&url, "sauge", false), tint(&url, "default", false));
         let _ = fs::remove_dir_all(dir);
     }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.26.0
+
+- Favorites: a favorite takes the icon of your choice (right click > Change Icon).
+- Open With > Other…: the search ignores case and accents.
+- Another theme's accent (Luxe's gold) colours the folders; the file icons stay neutral so a folder is told from a file.
+
 ## 1.25.2
 
 - Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).
