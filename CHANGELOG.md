@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.0
+
+- Print: File > Print… (Ctrl+P) sends the selected files to the Print panel
+
 ## 1.26.0
 
 - Favorites: a favorite takes the icon of your choice (right click > Change Icon).
