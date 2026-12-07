@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.30.1
+
+- Column view: the parent columns and the column of the selected folder follow their folders when they change on disk.
+
 ## 1.30.0
 
 - Column view (View > View as Columns, Ctrl+3), as in the Finder: the parent folders, the folder shown and the content of the selected folder (or the preview of the selected file) side by side, with a horizontal scroll bar (fili-ui 0.24.1).
