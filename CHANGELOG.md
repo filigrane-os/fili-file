@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.30.2
+
+- Column view: the horizontal scroll bar comes from the kit (fili-ui 0.26.0, `FiliHScrollBar`).
+
 ## 1.30.1
 
 - Column view: the parent columns and the column of the selected folder follow their folders when they change on disk.

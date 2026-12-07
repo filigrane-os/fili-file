@@ -1322,7 +1322,7 @@ ApplicationWindow {
     // Three columns at least (parent, folder shown, selected folder): narrower ones when the window is
     readonly property int columnWidth: Math.max(120, Math.min(240, Math.floor(columnsRoom / 3)))
     readonly property real columnsRoom: previewLine.x - (sideLine.x + sideLine.width)
-    ColumnsBar {
+    FiliHScrollBar {
         id: columnsBar
         visible: files.columns && span > 1
         anchors { bottom: debug.top; left: sideLine.right; right: previewLine.left }
