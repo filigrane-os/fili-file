@@ -52,6 +52,13 @@ pub mod qobject {
         // The folder content changed on disk (or after an operation): the view puts its selection back in place
         #[qsignal]
         fn reloaded(self: Pin<&mut FolderModel>);
+        // The column view: the folders of its other columns (one path per line, "" for none) and their change on disk
+        #[qinvokable]
+        #[cxx_name = "watchColumns"]
+        fn watch_columns(self: Pin<&mut FolderModel>, paths: &QString);
+        #[qsignal]
+        #[cxx_name = "columnsChanged"]
+        fn columns_changed(self: Pin<&mut FolderModel>);
         // A name already exists in the destination: the view asks what to do (resolveConflict); names = one name per line
         #[qsignal]
         fn conflict(self: Pin<&mut FolderModel>, names: &QString, dest: &QString);
@@ -1354,6 +1361,7 @@ pub struct FolderModelRust {
     undo: Vec<Undo>,
     cancel: Arc<AtomicBool>,
     watcher: Option<Watcher>,
+    column_watcher: Option<Watcher>,
     // Copy or move waiting for the answer to `conflict`
     pending: Option<(Vec<String>, String, Mode)>,
     // Copies and moves waiting for the operation in progress to end (queue, in order)
@@ -1848,6 +1856,27 @@ impl FolderModel {
 
     // Builds in the background the index of all levels under the folder shown (300,000 items at most); the
     // search extends as the batches arrive
+    fn watch_columns(mut self: Pin<&mut Self>, paths: &QString) {
+        let dirs: Vec<PathBuf> = paths
+            .to_string()
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(PathBuf::from)
+            .collect();
+        if self.column_watcher.is_none() {
+            if dirs.is_empty() {
+                return;
+            }
+            let qt = self.qt_thread();
+            self.as_mut().rust_mut().column_watcher = Watcher::new(move || {
+                let _ = qt.queue(|m| m.columns_changed());
+            });
+        }
+        if let Some(w) = &self.column_watcher {
+            w.watch_names(&dirs);
+        }
+    }
+
     fn start_index(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().index = None;
         self.as_mut().rust_mut().indexing = false;
