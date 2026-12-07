@@ -335,7 +335,7 @@ ApplicationWindow {
     Action { id: aTerminal; text: Fili.tr("Open Terminal Here"); shortcut: "Ctrl+Alt+T"; enabled: win.canAct && !folder.inTrash; onTriggered: folder.terminal(files.targets().length === 1 ? files.targets()[0] : "") }
     Action { id: aList; text: Fili.tr("View as List"); shortcut: "Ctrl+1"; checkable: true; checked: files.viewMode === "list"; onTriggered: files.setViewMode("list") }
     Action { id: aGrid; text: Fili.tr("View as Icons"); shortcut: "Ctrl+2"; checkable: true; checked: files.tiles; onTriggered: files.setViewMode("grid") }
-    Action { id: aColumns; text: Fili.tr("View as Columns"); shortcut: "Ctrl+3"; checkable: true; checked: files.columns; onTriggered: files.setViewMode("columns") }
+    Action { id: aColumns; text: Fili.tr("View as Columns"); shortcut: "Ctrl+3"; checkable: true; checked: files.viewMode === "columns"; onTriggered: files.setViewMode("columns") }
     Action { id: aCopyPath; text: Fili.tr("Copy Full Path"); shortcut: "Ctrl+Shift+C"; enabled: win.canAct && win.selCount > 0; onTriggered: win.copyAs("path") }
     Action { id: aCopyName; text: Fili.tr("Copy Name"); shortcut: "Ctrl+Alt+C"; enabled: win.canAct && win.selCount > 0; onTriggered: win.copyAs("name") }
     Action { id: aCopyStem; text: Fili.tr("Copy Name Without Extension"); enabled: win.canAct && win.selCount > 0; onTriggered: win.copyAs("stem") }
@@ -737,7 +737,7 @@ ApplicationWindow {
                 tab: tabIndex,
                 tabs: tabs.map(t => t.path),
                 selection: Object.keys(files.selected),
-                view: files.tiles ? "icons" : files.columns ? "columns" : "list",
+                view: files.tiles ? "icons" : files.viewMode === "columns" ? "columns" : "list",
                 hidden_shown: folder.showHidden,
                 filter: folder.filter,
                 sort: Object.keys(sortKeys).find(k => sortKeys[k] === folder.sortKey) + (folder.sortDesc ? " desc" : " asc"),
@@ -932,7 +932,7 @@ ApplicationWindow {
             list.push({ separator: true });
             list.push({ id: "view:list", label: Fili.tr("View as List"), hint: "Ctrl+1", checked: files.viewMode === "list" });
             list.push({ id: "view:grid", label: Fili.tr("View as Icons"), hint: "Ctrl+2", checked: files.tiles });
-            list.push({ id: "view:columns", label: Fili.tr("View as Columns"), hint: "Ctrl+3", checked: files.columns });
+            list.push({ id: "view:columns", label: Fili.tr("View as Columns"), hint: "Ctrl+3", checked: files.viewMode === "columns" });
             list.push({ id: "hidden", label: Fili.tr("Show Hidden Files"), hint: "Ctrl+H", checked: folder.showHidden });
             list.push({
                 id: "sort", label: Fili.tr("Sort By"),

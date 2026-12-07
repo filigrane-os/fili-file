@@ -16,7 +16,9 @@ Rectangle {
     property string viewMode: Fili.viewMode()
     readonly property bool tiles: viewMode === "grid"
     // Column view: this list is one column (names only, a chevron on folders); the parents and the selected folder are beside it
-    readonly property bool columns: viewMode === "columns"
+    // Search results come from anywhere below the folder: they are listed full width, without the other columns
+    readonly property bool searching: folder !== null && (folder.filter.trim() !== "" || folder.results !== "")
+    readonly property bool columns: viewMode === "columns" && !searching
     readonly property Item active: tiles ? grid : list
     readonly property int currentIndex: active.currentIndex
     function setViewMode(mode) {

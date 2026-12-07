@@ -731,6 +731,7 @@ pub mod qobject {
     impl cxx_qt::Threading for FolderModel {}
 }
 
+use crate::query::Query;
 use crate::{apps, discover, fs, i18n, icons, ops, pick, visits, volumes, watch::Watcher};
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
@@ -1348,6 +1349,8 @@ pub struct FolderModelRust {
     all: Vec<fs::Entry>,
     // The whole content of the folder at every level (fuzzy search), built on the first keystroke
     index: Option<Vec<fs::Entry>>,
+    // The index carries sizes and dates
+    index_metadata: bool,
     indexing: bool,
     // Search results in use (see hold), and when the next batch of the index may refresh them
     held: bool,
@@ -1623,11 +1626,25 @@ impl FolderModel {
                 (Some(i), true) => i,
                 _ => &self.all,
             };
+            let now = unix_now();
+            let query = Query::parse(&needle, now);
             let mut scored: Vec<(i64, &fs::Entry)> = source
                 .iter()
                 .filter(|e| hidden || !e.name.split('/').any(|c| c.starts_with('.')))
-                .filter(|e| self.picked(e))
-                .filter_map(|e| fs::fuzzy(&e.name, &needle).map(|s| (s, e)))
+                .filter(|e| self.picked(e) && query.matches(e, now))
+                .filter_map(|e| {
+                    // Filters alone: the biggest first, else the latest first, else by name
+                    let score = if !query.words.is_empty() {
+                        fs::fuzzy(&e.name, &query.words)?
+                    } else if query.by_size() {
+                        e.size as i64
+                    } else if query.by_date() {
+                        e.mtime
+                    } else {
+                        0
+                    };
+                    Some((score, e))
+                })
                 .collect();
             scored.sort_by(|a, b| {
                 b.0.cmp(&a.0)
@@ -1688,9 +1705,7 @@ impl FolderModel {
         };
         let mut r = self.as_mut().rust_mut();
         r.status = QString::from(&status);
-        r.now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
+        r.now = unix_now();
     }
 
     // Replaces the list (new folder, sort, hidden): the view starts again from zero
@@ -1885,6 +1900,7 @@ impl FolderModel {
         }
         {
             let mut r = self.as_mut().rust_mut();
+            r.index_metadata = Query::parse(&r.filter.to_string(), 0).needs_metadata();
             r.index = Some(Vec::new());
             r.indexing = true;
             r.next_refresh = None;
@@ -1906,10 +1922,11 @@ impl FolderModel {
     fn walk_index(self: Pin<&mut Self>, live: bool) {
         let serial = INDEX_GEN.fetch_add(1, Ordering::SeqCst) + 1;
         let (dir, hidden) = (PathBuf::from(&self.dir), self.show_hidden);
+        let metadata = self.index_metadata;
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             let mut aside = Vec::new();
-            fs::walk(&dir, hidden, 300_000, |batch| {
+            fs::walk(&dir, hidden, metadata, 300_000, |batch| {
                 if INDEX_GEN.load(Ordering::SeqCst) != serial {
                     return false;
                 }
@@ -2404,9 +2421,11 @@ impl FolderModel {
 
     pub fn set_filter(mut self: Pin<&mut Self>, text: &QString) {
         self.as_mut().rust_mut().filter = text.clone();
+        let missing_metadata =
+            !self.index_metadata && Query::parse(&text.to_string(), 0).needs_metadata();
         if text.to_string().trim().is_empty() {
             self.as_mut().drop_index();
-        } else if self.index.is_none() {
+        } else if self.index.is_none() || missing_metadata {
             self.as_mut().start_index();
         }
         self.as_mut().rebuild();
@@ -3763,6 +3782,12 @@ impl cxx_qt::Initialize for FolderModel {
             let _ = qt.queue(|m| m.live_reload());
         });
     }
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 // Disk Usage: the tree of the last scan, and the progress of the one running

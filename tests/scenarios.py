@@ -760,6 +760,31 @@ def _():
     eq(app.state()["filter"], "alp")
 
 
+@test("search: type: and size: filter the subfolders too, also in the column view")
+def _():
+    d = make("flt2", {"sub/": "", "small.pdf": "x", "note.txt": "x" * 5000})
+    (d / "sub" / "big.pdf").write_text("x" * 5000)
+    app.ok("goto", str(d))
+    app.ok("view", "columns")
+
+    def found(query, *want):
+        app.ok("action", "search", query)
+
+        def got():
+            app.ok("select", "--pattern", "*")
+            return sorted(app.state()["selection"]) == sorted(str(d / w) for w in want)
+
+        app.wait(got, what=f"results of {query!r}")
+
+    found("type:pdf", "small.pdf", "sub/big.pdf")
+    found("type:pdf size:>4k", "sub/big.pdf")
+    found("note modified:today", "note.txt")
+    found("type:folder", "sub")
+    eq(app.state()["view"], "columns", "the chosen view is kept")
+    app.ok("action", "search", "")
+    app.ok("view", "list")
+
+
 @test("disk usage: in place of the list, on the folder shown or the home folder (usage: place), closed by a change of folder")
 def _():
     d = make("usage", {"node_modules/": "", "film.mkv": "x" * 300_000, "note.txt": "hello"})
