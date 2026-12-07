@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.31.0
+
+- Search filters: `type:` (image, video, audio, text, doc, archive, folder or an extension), `size:` and `modified:`,
+  alone or with words (`report type:pdf size:>1M`). French spellings work too.
+- Right-click a column header (Name, Size, Modified, Kind) to add the usual filters to the search; the field says that
+  filters exist.
+- Column view: search results are listed full width instead of between unrelated columns.
+- Search answers faster in large folders: only the results shown are sorted.
+
 ## 1.30.2
 
 - Column view: the horizontal scroll bar comes from the kit (fili-ui 0.26.0, `FiliHScrollBar`).
