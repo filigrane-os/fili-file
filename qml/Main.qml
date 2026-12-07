@@ -104,6 +104,8 @@ ApplicationWindow {
     }
 
     FolderModel { id: folder }
+    // Column view: the parents and the selected folder read their folder again when this changes
+    property int columnsRev: 0
     // Icon of the trash (full or empty): the sidebar reads its places again when the state changes
     property bool trashFull: Fili.trashFull()
     function checkTrash() {
@@ -116,7 +118,10 @@ ApplicationWindow {
     Connections {
         target: folder
         function onChanged() { win.checkTrash(); }
-        function onReloaded() { win.checkTrash(); }
+        function onReloaded() {
+            win.checkTrash();
+            win.columnsRev++;
+        }
     }
 
     // No closing during an operation (copy, move, archive): wait or cancel (Esc), because a copy
@@ -324,8 +329,9 @@ ApplicationWindow {
     Action { id: aMatch; text: Fili.tr("Select Matching…"); shortcut: "Ctrl+Shift+M"; enabled: win.canAct && !win.picking; onTriggered: matchBox.open() }
     Action { id: aSameKind; text: Fili.tr("Select Same Kind"); enabled: win.canAct && win.selCount > 0; onTriggered: files.selectPaths(folder.sameKind(files.targetsText()).split("\n")) }
     Action { id: aTerminal; text: Fili.tr("Open Terminal Here"); shortcut: "Ctrl+Alt+T"; enabled: win.canAct && !folder.inTrash; onTriggered: folder.terminal(files.targets().length === 1 ? files.targets()[0] : "") }
-    Action { id: aList; text: Fili.tr("View as List"); shortcut: "Ctrl+1"; checkable: true; checked: !files.tiles; onTriggered: files.setViewMode("list") }
+    Action { id: aList; text: Fili.tr("View as List"); shortcut: "Ctrl+1"; checkable: true; checked: files.viewMode === "list"; onTriggered: files.setViewMode("list") }
     Action { id: aGrid; text: Fili.tr("View as Icons"); shortcut: "Ctrl+2"; checkable: true; checked: files.tiles; onTriggered: files.setViewMode("grid") }
+    Action { id: aColumns; text: Fili.tr("View as Columns"); shortcut: "Ctrl+3"; checkable: true; checked: files.columns; onTriggered: files.setViewMode("columns") }
     Action { id: aCopyPath; text: Fili.tr("Copy Full Path"); shortcut: "Ctrl+Shift+C"; enabled: win.canAct && win.selCount > 0; onTriggered: win.copyAs("path") }
     Action { id: aCopyName; text: Fili.tr("Copy Name"); shortcut: "Ctrl+Alt+C"; enabled: win.canAct && win.selCount > 0; onTriggered: win.copyAs("name") }
     Action { id: aCopyStem; text: Fili.tr("Copy Name Without Extension"); enabled: win.canAct && win.selCount > 0; onTriggered: win.copyAs("stem") }
@@ -365,7 +371,7 @@ ApplicationWindow {
     readonly property var menuActions: ({
         "new-folder": aNewFolder, "new-file": aNewFile, "open": aOpen, "info": aInfo, "quick-look": aQuickLook, "print": aPrint, "share": aShare, "nearby": aNearby, "trash": aTrash, "put-back": aPutBack, "empty-trash": aEmpty, "close": aClose, "new-tab": aNewTab, "detach-tab": aDetachTab, "next-tab": aNextTab, "prev-tab": aPrevTab, "about": aAbout,
         "undo": aUndo, "cut": aCut, "copy": aCopy, "paste": aPaste, "duplicate": aDuplicate, "compress": aCompress, "extract": aExtract, "rename": aRename, "bulk-rename": aBulk,
-        "select-all": aSelectAll, "invert-selection": aInvert, "select-matching": aMatch, "select-same-kind": aSameKind, "terminal": aTerminal, "view-list": aList, "view-icons": aGrid, "toggle-hidden": aHidden, "toggle-preview": aPreview, "toggle-header": aHeader, "toggle-sidebar": aSidebar, "toggle-footer": aFooter, "debug": aDebug, "toggle-window-buttons": aWindowButtons, "window-actions": aWindowPanel, "copy-path": aCopyPath, "copy-name": aCopyName, "copy-stem": aCopyStem, "copy-parent": aCopyParent,
+        "select-all": aSelectAll, "invert-selection": aInvert, "select-matching": aMatch, "select-same-kind": aSameKind, "terminal": aTerminal, "view-list": aList, "view-icons": aGrid, "view-columns": aColumns, "toggle-hidden": aHidden, "toggle-preview": aPreview, "toggle-header": aHeader, "toggle-sidebar": aSidebar, "toggle-footer": aFooter, "debug": aDebug, "toggle-window-buttons": aWindowButtons, "window-actions": aWindowPanel, "copy-path": aCopyPath, "copy-name": aCopyName, "copy-stem": aCopyStem, "copy-parent": aCopyParent,
         "reload": aRefresh, "back": aBack, "forward": aForward, "up": aUp, "move-favorite-up": aFavUp, "move-favorite-down": aFavDown, "path": aPath, "connect-server": aConnect, "search": aSearch, "disk-usage": aDiskUsage
     })
     // The files of the selection in the Print panel (PDFs, pictures, text files; a folder is not printed)
@@ -727,7 +733,7 @@ ApplicationWindow {
                 tab: tabIndex,
                 tabs: tabs.map(t => t.path),
                 selection: Object.keys(files.selected),
-                view: files.tiles ? "icons" : "list",
+                view: files.tiles ? "icons" : files.columns ? "columns" : "list",
                 hidden_shown: folder.showHidden,
                 filter: folder.filter,
                 sort: Object.keys(sortKeys).find(k => sortKeys[k] === folder.sortKey) + (folder.sortDesc ? " desc" : " asc"),
@@ -780,9 +786,9 @@ ApplicationWindow {
         case "width":
             return widthCommand(arg);
         case "view":
-            if (arg !== "list" && arg !== "icons")
-                return { ok: false, error: "usage: view list|icons" };
-            files.setViewMode(arg === "icons" ? "grid" : "list");
+            if (arg !== "list" && arg !== "icons" && arg !== "columns")
+                return { ok: false, error: "usage: view list|icons|columns" };
+            files.setViewMode(arg === "icons" ? "grid" : arg);
             return { ok: true };
         case "hidden": {
             const want = onOff(arg);
@@ -920,8 +926,9 @@ ApplicationWindow {
         // On the folder background: display (list or grid, hidden files, sort)
         if (t.length === 0) {
             list.push({ separator: true });
-            list.push({ id: "view:list", label: Fili.tr("View as List"), hint: "Ctrl+1", checked: !files.tiles });
+            list.push({ id: "view:list", label: Fili.tr("View as List"), hint: "Ctrl+1", checked: files.viewMode === "list" });
             list.push({ id: "view:grid", label: Fili.tr("View as Icons"), hint: "Ctrl+2", checked: files.tiles });
+            list.push({ id: "view:columns", label: Fili.tr("View as Columns"), hint: "Ctrl+3", checked: files.columns });
             list.push({ id: "hidden", label: Fili.tr("Show Hidden Files"), hint: "Ctrl+H", checked: folder.showHidden });
             list.push({
                 id: "sort", label: Fili.tr("Sort By"),
@@ -1166,6 +1173,8 @@ ApplicationWindow {
             // A narrow header shows the current mode only, with a ▾ for the other
             compact: toolbar.width < 720
             mode: files.viewMode
+            // The kit's two drawn pictograms are list and grid: the three modes use its line icons
+            modes: [{ key: "list", icon: "list", tip: Fili.tr("View as List") }, { key: "grid", icon: "grid", tip: Fili.tr("View as Icons") }, { key: "columns", icon: "columns", tip: Fili.tr("View as Columns") }]
             onChose: m => files.setViewMode(m)
         }
         Row {
@@ -1305,9 +1314,76 @@ ApplicationWindow {
             files.focusList();
         }
     }
+    // Column view: [parents of the folder shown][the folder shown, the FileList][the selected folder]
+    // Three columns at least (parent, folder shown, selected folder): narrower ones when the window is
+    readonly property int columnWidth: Math.max(120, Math.min(240, Math.floor(columnsRoom / 3)))
+    readonly property real columnsRoom: previewLine.x - (sideLine.x + sideLine.width)
+    ColumnsBar {
+        id: columnsBar
+        visible: files.columns && span > 1
+        anchors { bottom: debug.top; left: sideLine.right; right: previewLine.left }
+        flick: strip.flick
+        step: win.columnWidth
+    }
+    // All the columns scroll together (the parents, the folder shown and the selected folder) inside this area
+    Item {
+    id: colsArea
+    clip: true
+    anchors { top: resultsBar.bottom; bottom: columnsBar.top; left: sideLine.right; right: previewLine.left }
+    ColumnsStrip {
+        id: strip
+        visible: files.columns
+        anchors { top: parent.top; bottom: parent.bottom; left: parent.left; right: parent.right }
+        paneWidth: win.columnWidth
+        path: folder.path
+        showHidden: folder.showHidden
+        sortKey: folder.sortKey
+        sortDesc: folder.sortDesc
+        rev: win.columnsRev
+        onPicked: (p, d) => win.show(folder.go(p))
+    }
+    Rectangle {
+        id: childPane
+        // The content of the selected folder, to browse before going in
+        readonly property string target: {
+            const keys = Object.keys(files.selected);
+            const p = keys.length === 1 ? keys[0] : keys.length === 0 && files.currentIndex >= 0 ? folder.pathAt(files.currentIndex) : "";
+            return p !== "" && folder.pathIsDir(p) ? p : "";
+        }
+        // A single selected file: its preview takes the place of the content
+        readonly property string file: {
+            const keys = Object.keys(files.selected);
+            const p = keys.length === 1 ? keys[0] : keys.length === 0 && files.currentIndex >= 0 ? folder.pathAt(files.currentIndex) : "";
+            return p !== "" && !folder.pathIsDir(p) ? p : "";
+        }
+        visible: files.columns && (target !== "" || file !== "")
+        x: files.x + files.width
+        width: Math.max(win.columnWidth, colsArea.width - x)
+        anchors { top: parent.top; bottom: parent.bottom }
+        color: FiliTheme.background
+        Preview {
+            visible: childPane.file !== "" && !preview.visible
+            anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
+            width: Math.min(parent.width, 320)
+            path: childPane.visible && !preview.visible ? childPane.file : ""
+        }
+        ColumnPane {
+            anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
+            width: win.columnWidth
+            folderPath: childPane.target
+            showHidden: folder.showHidden
+            sortKey: folder.sortKey
+            sortDesc: folder.sortDesc
+            rev: win.columnsRev
+            onPicked: (p, d) => win.show(folder.go(p))
+        }
+    }
     FileList {
         id: files
-        anchors { top: resultsBar.bottom; bottom: debug.top; left: sideLine.right; right: previewLine.left }
+        // Column view: one column wide, after the parents (it scrolls with them)
+        x: files.columns ? strip.parents.length * win.columnWidth - strip.flick.contentX : 0
+        width: files.columns ? win.columnWidth : colsArea.width
+        anchors { top: parent.top; bottom: parent.bottom }
         folder: folder
         windowActive: win.active
         onOpenRow: row => win.openRow(row)
@@ -1315,6 +1391,7 @@ ApplicationWindow {
         onDropped: (urls, dest, copy) => folder.dropItems(urls, dest, copy)
         onContext: (x, y) => win.openMenu(files.mapToItem(null, x, y))
         onHeaderContext: (x, y) => win.openColumnsMenu(files.mapToItem(null, x, y))
+    }
     }
     Rectangle {
         id: previewLine

@@ -646,6 +646,17 @@ pub mod qobject {
         // Places of the sidebar, as JSON: [{section, name, path, icon}]
         #[qinvokable]
         fn places(self: &Fili, color: &QString, bright: &QString) -> QString;
+        // Content of a folder for a column of the column view, as JSON: [{name, path, isDir, icon, hidden}] (sorted like the
+        // folder shown; 4000 entries at most; "[]" when it cannot be read)
+        #[qinvokable]
+        #[cxx_name = "listFolder"]
+        fn list_folder(
+            self: &Fili,
+            path: &QString,
+            show_hidden: bool,
+            sort_key: i32,
+            sort_desc: bool,
+        ) -> QString;
         // First command-line argument (folder, file or file:// URL), else the home folder
         #[qinvokable]
         #[cxx_name = "startPath"]
@@ -4516,10 +4527,10 @@ impl Fili {
         } else {
             text
         };
-        QString::from(if text.trim() == "grid" {
-            "grid"
-        } else {
-            "list"
+        QString::from(match text.trim() {
+            "grid" => "grid",
+            "columns" => "columns",
+            _ => "list",
         })
     }
 
@@ -4795,6 +4806,38 @@ impl Fili {
 
     pub fn tr(&self, text: &QString) -> QString {
         QString::from(i18n::tr(&text.to_string()))
+    }
+
+    pub fn list_folder(
+        &self,
+        path: &QString,
+        show_hidden: bool,
+        sort_key: i32,
+        sort_desc: bool,
+    ) -> QString {
+        let mut entries = fs::list(Path::new(&path.to_string())).unwrap_or_default();
+        entries.retain(|e| show_hidden || !e.hidden());
+        fs::sort(&mut entries, fs::Key::from(sort_key), sort_desc);
+        let items: Vec<String> = entries
+            .iter()
+            .take(4000)
+            .map(|e| {
+                let icon = if e.is_dir {
+                    icons::folder()
+                } else {
+                    icons::file(e)
+                };
+                format!(
+                    "{{\"name\":{},\"path\":{},\"isDir\":{},\"icon\":{},\"hidden\":{}}}",
+                    json(&e.name),
+                    json(&e.path),
+                    e.is_dir,
+                    json(&icon),
+                    e.hidden()
+                )
+            })
+            .collect();
+        QString::from(&format!("[{}]", items.join(",")))
     }
 
     // `color` and `bright`: the accent colors ('#rrggbb') the glyphs are drawn in, normal and selected row

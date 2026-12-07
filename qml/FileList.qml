@@ -12,9 +12,11 @@ import Fili.UI
 Rectangle {
     id: view
     required property FolderModel folder
-    // View shown: "list" or "grid" (choice kept in the user's state)
+    // View shown: "list", "grid" or "columns" (choice kept in the user's state)
     property string viewMode: Fili.viewMode()
     readonly property bool tiles: viewMode === "grid"
+    // Column view: this list is one column (names only, a chevron on folders); the parents and the selected folder are beside it
+    readonly property bool columns: viewMode === "columns"
     readonly property Item active: tiles ? grid : list
     readonly property int currentIndex: active.currentIndex
     function setViewMode(mode) {
@@ -259,7 +261,7 @@ Rectangle {
         { key: "owner", sort: 6, role: "owner", label: Fili.tr("Owner"), width: 100, align: Text.AlignLeft }
     ]
     property var enabledKeys: Fili.columns().split(",")
-    readonly property var cols: allColumns.filter(c => enabledKeys.indexOf(c.key) >= 0)
+    readonly property var cols: columns ? [] : allColumns.filter(c => enabledKeys.indexOf(c.key) >= 0)
     // Widths chosen by the user (drag the left edge of a header), kept in the state: {key: px}
     property var colWidths: loadWidths()
     function loadWidths() {
@@ -306,10 +308,10 @@ Rectangle {
     // Column headers: small 11, textSecondary; sort column in text with its direction
     Row {
         id: header
-        visible: !view.tiles
+        visible: !view.tiles && !view.columns
         x: FiliTheme.space2
         width: view.width - 2 * FiliTheme.space2
-        height: 26
+        height: view.columns ? 0 : 26
         Repeater {
             model: [{ key: "name", sort: 0, label: Fili.tr("Name"), width: 0, align: Text.AlignLeft }].concat(view.cols)
             delegate: Item {
@@ -406,7 +408,14 @@ Rectangle {
             move(cur - perRow);
         else if (e.key === Qt.Key_Down)
             move(cur + perRow);
-        else if (e.key === Qt.Key_Left && tiles)
+        else if (e.key === Qt.Key_Left && columns)
+            view.goUp();
+        else if (e.key === Qt.Key_Right && columns) {
+            // Into the selected folder (a file is not opened by an arrow)
+            const p = view.folder.pathAt(cur);
+            if (p !== "" && view.folder.pathIsDir(p))
+                view.openRow(cur);
+        } else if (e.key === Qt.Key_Left && tiles)
             move(cur - 1);
         else if (e.key === Qt.Key_Right && tiles)
             move(cur + 1);
@@ -565,7 +574,7 @@ Rectangle {
             readonly property bool current: index === view.currentIndex
             readonly property bool sel: view.selected[path] === true
             readonly property bool editing: view.renaming >= 0 && view.renaming === index && row.visible
-            readonly property bool stripe: !tile && index % 2 === 1
+            readonly property bool stripe: !tile && !view.columns && index % 2 === 1
             width: tile ? grid.cellWidth - FiliTheme.space2 : view.width - 2 * FiliTheme.space2
             height: tile ? grid.cellHeight - FiliTheme.space2 : FiliTheme.rowHeight
             // Contiguous selected rows (list): a single block, rounded at the top of the first and at the bottom of the last
@@ -710,6 +719,14 @@ Rectangle {
                     }
                     onActiveFocusChanged: if (!activeFocus) commit()
                 }
+            }
+            Text {
+                visible: view.columns && row.isDir
+                anchors { right: parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
+                text: "›"
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.size
+                color: FiliTheme.textSecondary
             }
             Row {
                 id: cells
