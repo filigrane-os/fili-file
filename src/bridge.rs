@@ -1619,15 +1619,16 @@ impl FolderModel {
             self.sort_desc,
         );
         let needle = self.filter.to_string();
-        if !needle.trim().is_empty() {
+        let now = unix_now();
+        let query = Query::parse(&needle, now);
+        // A filter being typed ("type:") and no word: the folder stays, nothing is searched yet
+        if !query.is_empty() {
             // Fuzzy search on the relative path, in the whole subtree (without an index, the folder alone);
             // the results shown by the assistant stay the only source in their mode. Best score first.
             let source = match (&self.index, self.results.is_empty()) {
                 (Some(i), true) => i,
                 _ => &self.all,
             };
-            let now = unix_now();
-            let query = Query::parse(&needle, now);
             let mut scored: Vec<(i64, &fs::Entry)> = source
                 .iter()
                 .filter(|e| hidden || !e.name.split('/').any(|c| c.starts_with('.')))
@@ -1646,14 +1647,13 @@ impl FolderModel {
                     Some((score, e))
                 })
                 .collect();
-            scored.sort_by(|a, b| {
+            crate::query::best(&mut scored, 500, |a, b| {
                 b.0.cmp(&a.0)
                     .then_with(|| fs::natural(&a.1.name, &b.1.name))
             });
             // Metadata read only for the best results (the index does not carry it)
             return scored
                 .into_iter()
-                .take(500)
                 .map(|(_, e)| match fs::entry(Path::new(&e.path)) {
                     Some(n) => fs::Entry {
                         name: e.name.clone(),

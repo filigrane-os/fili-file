@@ -140,6 +140,11 @@ impl Query {
         q
     }
 
+    // Nothing to look for yet: only a filter being typed ("type:")
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty() && self.types.is_empty() && !self.needs_metadata()
+    }
+
     // The size and the date are not in the search index unless asked for
     pub fn needs_metadata(&self) -> bool {
         !self.sizes.is_empty() || !self.dates.is_empty()
@@ -174,6 +179,16 @@ impl Query {
                 }
             })
     }
+}
+
+// The n first items in the order of `cmp`, sorted: a search keeps a few hundred results out of hundreds of thousands,
+// sorting them all at each key would freeze the window
+pub fn best<T>(items: &mut Vec<T>, n: usize, mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering) {
+    if n < items.len() {
+        items.select_nth_unstable_by(n, &mut cmp);
+        items.truncate(n);
+    }
+    items.sort_by(cmp);
 }
 
 fn is_type(e: &fs::Entry, wanted: &str) -> bool {
@@ -245,6 +260,23 @@ mod tests {
         let q = Query::parse("type: size:> modified:xy", NOW);
         assert!(q.words.is_empty() && !q.needs_metadata());
         assert!(q.matches(&file("a", 1, 0), NOW));
+    }
+
+    #[test]
+    fn a_filter_being_typed_is_not_a_search() {
+        assert!(Query::parse("type: size:>", NOW).is_empty());
+        assert!(!Query::parse("type:p", NOW).is_empty());
+        assert!(!Query::parse("a type:", NOW).is_empty());
+    }
+
+    #[test]
+    fn the_best_are_the_head_of_the_full_sort() {
+        let all: Vec<u32> = (0..1000).map(|i| (i * 7919) % 1000).collect();
+        for n in [0, 1, 500, 1000, 2000] {
+            let mut some = all.clone();
+            best(&mut some, n, |a, b| a.cmp(b));
+            assert_eq!(some, (0..n.min(1000) as u32).collect::<Vec<_>>(), "{n}");
+        }
     }
 
     #[test]
