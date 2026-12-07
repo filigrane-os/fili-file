@@ -81,7 +81,6 @@ Rectangle {
                 id: chevron
                 anchors { right: parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
                 visible: row.modelData.isDir
-                width: visible ? implicitWidth : 0
                 text: "›"
                 font.family: FiliTheme.font
                 font.pixelSize: FiliTheme.size

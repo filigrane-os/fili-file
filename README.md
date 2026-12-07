@@ -110,7 +110,7 @@ Accents, in dark and light:
 
 ## Features
 
-- List and icon views, tabs (drag a tab out to detach it), live updates of the folder shown (inotify)
+- List, icon and column views, tabs (drag a tab out to detach it), live updates of the folder shown (inotify)
 - Copy, cut, paste, drag and drop, bulk rename, undo, trash (including the trash of other volumes)
 - Quick look (Space), preview panel, thumbnails for images and PDF, file info with SHA-256
 - Compress and extract (zip, 7z, tar.gz/xz/zst, with passwords), built in: Casier drives `tar`, `zip` and `7z`
@@ -195,7 +195,7 @@ cp fili-file.toml ~/.config/filigrane/fili-file.toml    # after `make install`: 
 Then uncomment only the lines you want to change; a key you leave out keeps its default. Flat settings:
 
 ```toml
-view = "list"             # "list" or "grid"
+view = "list"             # "list", "grid" or "columns"
 show_hidden = false
 sort = "date"             # name, size, date (modified), kind, created, permissions, owner
 sort_desc = true          # most recently modified first

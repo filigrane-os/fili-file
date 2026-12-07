@@ -1335,7 +1335,8 @@ ApplicationWindow {
         visible: files.columns
         anchors { top: parent.top; bottom: parent.bottom; left: parent.left; right: parent.right }
         paneWidth: win.columnWidth
-        path: folder.path
+        // Nothing is listed outside the column view
+        path: files.columns ? folder.path : ""
         showHidden: folder.showHidden
         sortKey: folder.sortKey
         sortDesc: folder.sortDesc
@@ -1348,7 +1349,7 @@ ApplicationWindow {
         readonly property string target: {
             const keys = Object.keys(files.selected);
             const p = keys.length === 1 ? keys[0] : keys.length === 0 && files.currentIndex >= 0 ? folder.pathAt(files.currentIndex) : "";
-            return p !== "" && folder.pathIsDir(p) ? p : "";
+            return files.columns && p !== "" && folder.pathIsDir(p) ? p : "";
         }
         // A single selected file: its preview takes the place of the content
         readonly property string file: {
