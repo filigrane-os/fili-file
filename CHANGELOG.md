@@ -3,6 +3,8 @@
 ## 1.30.1
 
 - Column view: the parent columns and the column of the selected folder follow their folders when they change on disk.
+- Share: the share sheet of the kit (0.25.0), which offers the applications that receive files (Facteur, Conversations)
+  next to Bluetooth and LocalSend.
 
 ## 1.30.0
 
