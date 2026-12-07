@@ -122,7 +122,11 @@ ApplicationWindow {
             win.checkTrash();
             win.columnsRev++;
         }
+        function onColumnsChanged() { win.columnsRev++; }
     }
+    // The folders of the other columns are watched too (empty outside the column view)
+    readonly property string columnFolders: strip.parents.concat(childPane.target).join("\n")
+    onColumnFoldersChanged: folder.watchColumns(columnFolders)
 
     // No closing during an operation (copy, move, archive): wait or cancel (Esc), because a copy
     // cut short leaves half-written files

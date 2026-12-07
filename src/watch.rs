@@ -1,15 +1,18 @@
 // Watching of the folder shown (inotify). A thread blocked on poll only wakes up if the folder changes; bursts
 // of events (copy of a big folder) are grouped: a single on_change call after 120 ms of calm.
 use std::{
+    collections::HashMap,
     ffi::CString,
-    path::Path,
-    sync::Arc,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicI32, Ordering},
+    sync::{Arc, Mutex},
 };
 
 pub struct Watcher {
     fd: i32,
     wd: Arc<AtomicI32>,
+    // The folders of `watch_names`, with their watch descriptors
+    names: Mutex<HashMap<PathBuf, i32>>,
 }
 
 const MASK: u32 = libc::IN_CREATE
@@ -18,6 +21,15 @@ const MASK: u32 = libc::IN_CREATE
     | libc::IN_MOVED_TO
     | libc::IN_CLOSE_WRITE
     | libc::IN_ATTRIB
+    | libc::IN_DELETE_SELF
+    | libc::IN_MOVE_SELF
+    | libc::IN_ONLYDIR;
+
+// A column of the column view only shows names: writes inside a file do not read it again
+const NAMES: u32 = libc::IN_CREATE
+    | libc::IN_DELETE
+    | libc::IN_MOVED_FROM
+    | libc::IN_MOVED_TO
     | libc::IN_DELETE_SELF
     | libc::IN_MOVE_SELF
     | libc::IN_ONLYDIR;
@@ -51,7 +63,32 @@ impl Watcher {
         Some(Watcher {
             fd,
             wd: Arc::new(AtomicI32::new(-1)),
+            names: Mutex::default(),
         })
+    }
+
+    // Watches the names inside these folders (and only these): several at once, for the column view
+    pub fn watch_names(&self, dirs: &[PathBuf]) {
+        let mut names = self.names.lock().unwrap_or_else(|e| e.into_inner());
+        names.retain(|dir, wd| {
+            let keep = dirs.contains(dir);
+            if !keep {
+                unsafe { libc::inotify_rm_watch(self.fd, *wd) };
+            }
+            keep
+        });
+        for dir in dirs {
+            if names.contains_key(dir) {
+                continue;
+            }
+            let Ok(c) = CString::new(dir.as_os_str().as_encoded_bytes()) else {
+                continue;
+            };
+            let wd = unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), NAMES) };
+            if wd >= 0 {
+                names.insert(dir.clone(), wd);
+            }
+        }
     }
 
     // Changes the folder being watched
@@ -92,5 +129,29 @@ mod tests {
             "une seule notification par rafale"
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn watches_names_of_several_folders() {
+        let root = std::env::temp_dir().join(format!("fili-file-names-{}", std::process::id()));
+        let (a, b) = (root.join("a"), root.join("b"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let w = Watcher::new(move || {
+            let _ = tx.send(());
+        })
+        .unwrap();
+        w.watch_names(&[a.clone(), b.clone()]);
+        for dir in [&a, &b] {
+            fs::write(dir.join("new"), "x").unwrap();
+            assert!(rx.recv_timeout(Duration::from_secs(2)).is_ok());
+        }
+        // A folder no longer asked for is silent (after the event that says its watch is gone)
+        w.watch_names(std::slice::from_ref(&b));
+        let _ = rx.recv_timeout(Duration::from_millis(500));
+        fs::write(a.join("other"), "x").unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
+        fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -19,12 +19,14 @@ Rectangle {
     color: FiliTheme.background
     clip: true
 
-    readonly property var items: {
+    // A string: reading the folder again leaves the list (and its scroll) alone when nothing changed
+    readonly property string listing: {
         pane.rev;
-        if (pane.folderPath === "")
-            return [];
+        return pane.folderPath === "" ? "[]" : Fili.listFolder(pane.folderPath, pane.showHidden, pane.sortKey, pane.sortDesc);
+    }
+    readonly property var items: {
         try {
-            return JSON.parse(Fili.listFolder(pane.folderPath, pane.showHidden, pane.sortKey, pane.sortDesc));
+            return JSON.parse(pane.listing);
         } catch (e) {
             return [];
         }
@@ -48,7 +50,7 @@ Rectangle {
                     return;
                 }
         }
-        onCountChanged: Qt.callLater(reveal)
+        onModelChanged: Qt.callLater(reveal)
         Component.onCompleted: Qt.callLater(reveal)
         delegate: Rectangle {
             id: row
