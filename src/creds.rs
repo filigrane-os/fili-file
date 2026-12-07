@@ -82,6 +82,33 @@ mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt};
 
+    // Linux refuses to run a file that is open for writing ("Text file busy"). A test running beside this one that
+    // starts a process while the script is being written keeps it open until that process has started: wait for it.
+    fn wait_until_runnable(program: &std::path::Path) {
+        for _ in 0..500 {
+            match Command::new(program).status() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                _ => return,
+            }
+        }
+    }
+
+    #[test]
+    fn a_script_still_open_for_writing_is_waited_for() {
+        let (dir, program) = fake("busy");
+        let writer = fs::OpenOptions::new().append(true).open(&program).unwrap();
+        let closer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(writer);
+        });
+        wait_until_runnable(std::path::Path::new(&program));
+        assert!(Command::new(&program).status().is_ok());
+        closer.join().unwrap();
+        let _ = fs::remove_dir_all(dir);
+    }
+
     // A fake secret-tool that keeps what it is given in a file next to itself
     fn fake(tag: &str) -> (std::path::PathBuf, String) {
         let dir = std::env::temp_dir().join(format!("fili-creds-{tag}-{}", std::process::id()));
@@ -94,6 +121,7 @@ mod tests {
         let program = dir.join("secret-tool");
         fs::write(&program, script).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        wait_until_runnable(&program);
         (dir.clone(), program.display().to_string())
     }
 
