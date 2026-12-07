@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.29.0
+
+- Print: the selection is one job in the Print panel
+
 ## 1.28.0
 
 - A Minimize button in the header (fili-ui 0.24.0): the window is put aside in the taskbar and comes back to its place (`fili-window`).
