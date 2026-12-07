@@ -4220,7 +4220,7 @@ impl Fili {
     pub fn share_protocols(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
-            let json = share_run(&["protocols"]);
+            let json = share_run(&["protocols", "--apps"]);
             let _ = qt.queue(move |mut f| f.as_mut().share_protocols_ready(&QString::from(&json)));
         });
     }

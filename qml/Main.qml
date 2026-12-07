@@ -356,7 +356,7 @@ ApplicationWindow {
     // of the bar (the window is then not active) and `ctl` act on the row the keyboard cursor was left on
     Action { id: aFavUp; text: Fili.tr("Move Favorite Up"); shortcut: "Alt+Shift+Up"; enabled: sidebar.canMoveCurrent(-1) && (sidebar.hasFocus || !win.active); onTriggered: sidebar.moveCurrent(-1) }
     Action { id: aFavDown; text: Fili.tr("Move Favorite Down"); shortcut: "Alt+Shift+Down"; enabled: sidebar.canMoveCurrent(1) && (sidebar.hasFocus || !win.active); onTriggered: sidebar.moveCurrent(1) }
-    Action { id: aShare; text: Fili.tr("Share…"); enabled: win.hasShare && win.canAct && !folder.inTrash && !win.picking && win.shareable().length > 0; onTriggered: shareBox.open() }
+    Action { id: aShare; text: Fili.tr("Share…"); enabled: win.hasShare && win.canAct && !folder.inTrash && !win.picking && win.shareable().length > 0; onTriggered: shareBox.open(win.shareable()) }
     Action { id: aNearby; text: Fili.tr("Nearby"); shortcut: "Ctrl+Shift+R"; enabled: win.hasShare && !win.picking; onTriggered: win.open("nearby:") }
     Action { id: aPath; text: Fili.tr("Go to Folder…"); shortcut: "Ctrl+L"; onTriggered: pathBar.edit() }
     Action { id: aCompress; text: Fili.tr("Compress…"); enabled: win.hasArchive && win.canAct && !folder.inTrash && !win.picking && win.selCount > 0; onTriggered: compressBox.open(files.targetsText()) }
@@ -1766,156 +1766,15 @@ ApplicationWindow {
             }
         }
     }
-    // "Share…": sends the selected files to a paired Bluetooth device or to a LocalSend peer of the local network
-    // (fili-share). The script notifies when the sending is done.
-    Rectangle {
+    // "Share…": sends the selected files to Facteur (a new message with them attached), to a conversation of Conversations,
+    // to a paired Bluetooth device or to a LocalSend peer of the local network: the Share sheet of the kit over fili-share,
+    // which notifies when the sending is done.
+    FiliShareSheet {
         id: shareBox
-        property var paths: []
-        property var protocols: []
-        property string proto: ""
-        property var peers: []
-        property bool loading: false
-        readonly property var current: protocols.find(p => p.id === proto) || null
-        function open() {
-            paths = win.shareable();
-            peers = [];
-            protocols = [];
-            proto = "";
-            loading = true;
-            visible = true;
-            Fili.shareProtocols();
-        }
-        function choose(id) {
-            proto = id;
-            peers = [];
-            if (current && current.available) {
-                loading = true;
-                Fili.sharePeers(id, "share");
-            } else {
-                loading = false;
-            }
-        }
-        function send(peer) {
-            Fili.shareSend(proto, peer.id, peer.name, paths.join("\n"));
-            visible = false;
-            win.notice = Fili.tr("Sending to %1…").replace("%1", peer.name);
-            noticeTimer.restart();
-        }
-        anchors.fill: parent
-        visible: false
-        z: 200
-        color: FiliTheme.alpha(FiliTheme.backgroundDeep, 0.7)
         onVisibleChanged: if (!visible) files.focusList()
-        Keys.onEscapePressed: visible = false
-        Connections {
-            target: Fili
-            function onShareProtocolsReady(json) {
-                if (!shareBox.visible)
-                    return;
-                const all = JSON.parse(json).filter(p => p.id === "bluetooth" || p.id === "localsend");
-                shareBox.protocols = all;
-                const first = all.find(p => p.available) || all[0];
-                if (first)
-                    shareBox.choose(first.id);
-                else
-                    shareBox.loading = false;
-            }
-            function onSharePeersReady(p, tag, json) {
-                if (tag !== "share" || !shareBox.visible || p !== shareBox.proto)
-                    return;
-                shareBox.peers = JSON.parse(json);
-                shareBox.loading = false;
-            }
-        }
-        MouseArea {
-            anchors.fill: parent
-            onClicked: shareBox.visible = false
-        }
-        Rectangle {
-            anchors.centerIn: parent
-            width: 380
-            height: shareCard.implicitHeight + 2 * FiliTheme.space4
-            radius: FiliTheme.radiusWindow
-            color: FiliTheme.surface
-            border.width: FiliTheme.borderWidth
-            border.color: FiliTheme.border
-            MouseArea { anchors.fill: parent }
-            Column {
-                id: shareCard
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: FiliTheme.space4 }
-                spacing: FiliTheme.space3
-                Text {
-                    width: parent.width
-                    elide: Text.ElideMiddle
-                    text: shareBox.paths.length === 1 ? Fili.tr("Share “%1”").replace("%1", shareBox.paths[0].split("/").pop())
-                                                       : Fili.tr("Share %1 files").replace("%1", shareBox.paths.length)
-                    font.family: FiliTheme.font
-                    font.pixelSize: FiliTheme.size
-                    font.weight: FiliTheme.weightAccent
-                    color: FiliTheme.text
-                }
-                Row {
-                    spacing: FiliTheme.space2
-                    Repeater {
-                        model: shareBox.protocols
-                        FiliButton {
-                            required property var modelData
-                            label: modelData.label
-                            primary: modelData.id === shareBox.proto
-                            opacity: modelData.available ? 1 : 0.5
-                            onClicked: shareBox.choose(modelData.id)
-                        }
-                    }
-                }
-                Text {
-                    visible: shareBox.current !== null && !shareBox.current.available
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    text: shareBox.current ? shareBox.current.why : ""
-                    font.family: FiliTheme.font
-                    font.pixelSize: FiliTheme.sizeList
-                    color: FiliTheme.textSecondary
-                }
-                Text {
-                    visible: shareBox.current !== null && shareBox.current.available && (shareBox.loading || shareBox.peers.length === 0)
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    text: shareBox.loading ? Fili.tr("Searching…")
-                          : shareBox.proto === "bluetooth" ? Fili.tr("No paired device. Pair one in the Bluetooth panel.")
-                                                             : Fili.tr("No device found on this network. LocalSend must be open on the other device.")
-                    font.family: FiliTheme.font
-                    font.pixelSize: FiliTheme.sizeList
-                    color: FiliTheme.textSecondary
-                }
-                Repeater {
-                    model: shareBox.loading ? [] : shareBox.peers
-                    Rectangle {
-                        required property var modelData
-                        width: shareCard.width
-                        height: 26
-                        radius: FiliTheme.radiusControl
-                        color: peerArea.containsMouse ? FiliTheme.surfaceHover : "transparent"
-                        Text {
-                            anchors { left: parent.left; leftMargin: FiliTheme.space2; right: parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-                            text: modelData.name
-                            elide: Text.ElideRight
-                            font.family: FiliTheme.font
-                            font.pixelSize: FiliTheme.size
-                            color: FiliTheme.text
-                        }
-                        MouseArea {
-                            id: peerArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: shareBox.send(modelData)
-                        }
-                    }
-                }
-                Row {
-                    anchors.right: parent.right
-                    FiliButton { label: Fili.tr("Cancel"); onClicked: shareBox.visible = false }
-                }
-            }
+        onSent: name => {
+            win.notice = Fili.tr("Sending to %1…").replace("%1", name);
+            noticeTimer.restart();
         }
     }
     // "Connect to Server…" (Ctrl+K): network drive through gvfs (smb://, sftp://, davs://, ftp://, nfs://); the mounted folder opens
