@@ -16,7 +16,9 @@ Rectangle {
     property string viewMode: Fili.viewMode()
     readonly property bool tiles: viewMode === "grid"
     // Column view: this list is one column (names only, a chevron on folders); the parents and the selected folder are beside it
-    readonly property bool columns: viewMode === "columns"
+    // Search results come from anywhere below the folder: they are listed full width, without the other columns
+    readonly property bool searching: folder !== null && (folder.filter.trim() !== "" || folder.results !== "")
+    readonly property bool columns: viewMode === "columns" && !searching
     readonly property Item active: tiles ? grid : list
     readonly property int currentIndex: active.currentIndex
     function setViewMode(mode) {
@@ -299,7 +301,7 @@ Rectangle {
         Fili.setColumns(keys.join(","));
         enabledKeys = keys;
     }
-    signal headerContext(real x, real y)
+    signal headerContext(real x, real y, string key)
     readonly property int pad: FiliTheme.space3
     // Start of the name in a row: margin, icon, gap
     readonly property int nameInset: FiliTheme.space2 + FiliTheme.iconSize + FiliTheme.space2
@@ -344,7 +346,7 @@ Rectangle {
                     onClicked: e => {
                         if (e.button === Qt.RightButton) {
                             const p = mapToItem(view, e.x, e.y);
-                            view.headerContext(p.x, p.y);
+                            view.headerContext(p.x, p.y, col.modelData.key);
                         } else {
                             view.select(view.folder.sortBy(col.modelData.sort, view.currentIndex));
                             view.scrollTop();

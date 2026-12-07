@@ -148,6 +148,10 @@ pub mod qobject {
         // as the given paths
         #[qinvokable]
         fn matching(self: &FolderModel, pattern: &QString) -> QString;
+        // The search text with a filter chosen in a column header
+        #[qinvokable]
+        #[cxx_name = "withFilter"]
+        fn with_filter(self: &FolderModel, text: &QString, filter: &QString) -> QString;
         #[qinvokable]
         #[cxx_name = "sameKind"]
         fn same_kind(self: &FolderModel, paths: &QString) -> QString;
@@ -731,6 +735,7 @@ pub mod qobject {
     impl cxx_qt::Threading for FolderModel {}
 }
 
+use crate::query::Query;
 use crate::{apps, discover, fs, i18n, icons, ops, pick, visits, volumes, watch::Watcher};
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
@@ -1348,6 +1353,8 @@ pub struct FolderModelRust {
     all: Vec<fs::Entry>,
     // The whole content of the folder at every level (fuzzy search), built on the first keystroke
     index: Option<Vec<fs::Entry>>,
+    // The index carries sizes and dates
+    index_metadata: bool,
     indexing: bool,
     // Search results in use (see hold), and when the next batch of the index may refresh them
     held: bool,
@@ -1616,7 +1623,10 @@ impl FolderModel {
             self.sort_desc,
         );
         let needle = self.filter.to_string();
-        if !needle.trim().is_empty() {
+        let now = unix_now();
+        let query = Query::parse(&needle, now);
+        // A filter being typed ("type:") and no word: the folder stays, nothing is searched yet
+        if !query.is_empty() {
             // Fuzzy search on the relative path, in the whole subtree (without an index, the folder alone);
             // the results shown by the assistant stay the only source in their mode. Best score first.
             let source = match (&self.index, self.results.is_empty()) {
@@ -1626,17 +1636,28 @@ impl FolderModel {
             let mut scored: Vec<(i64, &fs::Entry)> = source
                 .iter()
                 .filter(|e| hidden || !e.name.split('/').any(|c| c.starts_with('.')))
-                .filter(|e| self.picked(e))
-                .filter_map(|e| fs::fuzzy(&e.name, &needle).map(|s| (s, e)))
+                .filter(|e| self.picked(e) && query.matches(e, now))
+                .filter_map(|e| {
+                    // Filters alone: the biggest first, else the latest first, else by name
+                    let score = if !query.words.is_empty() {
+                        fs::fuzzy(&e.name, &query.words)?
+                    } else if query.by_size() {
+                        e.size as i64
+                    } else if query.by_date() {
+                        e.mtime
+                    } else {
+                        0
+                    };
+                    Some((score, e))
+                })
                 .collect();
-            scored.sort_by(|a, b| {
+            crate::query::best(&mut scored, 500, |a, b| {
                 b.0.cmp(&a.0)
                     .then_with(|| fs::natural(&a.1.name, &b.1.name))
             });
             // Metadata read only for the best results (the index does not carry it)
             return scored
                 .into_iter()
-                .take(500)
                 .map(|(_, e)| match fs::entry(Path::new(&e.path)) {
                     Some(n) => fs::Entry {
                         name: e.name.clone(),
@@ -1688,9 +1709,7 @@ impl FolderModel {
         };
         let mut r = self.as_mut().rust_mut();
         r.status = QString::from(&status);
-        r.now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
+        r.now = unix_now();
     }
 
     // Replaces the list (new folder, sort, hidden): the view starts again from zero
@@ -1885,6 +1904,7 @@ impl FolderModel {
         }
         {
             let mut r = self.as_mut().rust_mut();
+            r.index_metadata = Query::parse(&r.filter.to_string(), 0).needs_metadata();
             r.index = Some(Vec::new());
             r.indexing = true;
             r.next_refresh = None;
@@ -1906,10 +1926,11 @@ impl FolderModel {
     fn walk_index(self: Pin<&mut Self>, live: bool) {
         let serial = INDEX_GEN.fetch_add(1, Ordering::SeqCst) + 1;
         let (dir, hidden) = (PathBuf::from(&self.dir), self.show_hidden);
+        let metadata = self.index_metadata;
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             let mut aside = Vec::new();
-            fs::walk(&dir, hidden, 300_000, |batch| {
+            fs::walk(&dir, hidden, metadata, 300_000, |batch| {
                 if INDEX_GEN.load(Ordering::SeqCst) != serial {
                     return false;
                 }
@@ -2404,9 +2425,11 @@ impl FolderModel {
 
     pub fn set_filter(mut self: Pin<&mut Self>, text: &QString) {
         self.as_mut().rust_mut().filter = text.clone();
+        let missing_metadata =
+            !self.index_metadata && Query::parse(&text.to_string(), 0).needs_metadata();
         if text.to_string().trim().is_empty() {
             self.as_mut().drop_index();
-        } else if self.index.is_none() {
+        } else if self.index.is_none() || missing_metadata {
             self.as_mut().start_index();
         }
         self.as_mut().rebuild();
@@ -2447,6 +2470,13 @@ impl FolderModel {
     pub fn has(&self, path: &QString) -> bool {
         let p = path.to_string();
         self.rows.iter().any(|e| e.path == p)
+    }
+
+    pub fn with_filter(&self, text: &QString, filter: &QString) -> QString {
+        QString::from(&crate::query::with_filter(
+            &text.to_string(),
+            &filter.to_string(),
+        ))
     }
 
     pub fn matching(&self, pattern: &QString) -> QString {
@@ -3763,6 +3793,12 @@ impl cxx_qt::Initialize for FolderModel {
             let _ = qt.queue(|m| m.live_reload());
         });
     }
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 // Disk Usage: the tree of the last scan, and the progress of the one running

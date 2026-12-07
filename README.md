@@ -32,7 +32,8 @@ without a toolkit's theming layers.
 ## Philosophy
 
 - **Keyboard first.** Everything has a shortcut and nothing needs the mouse. Typing in the list jumps to the name; `/` or
-  `Ctrl+F` opens a fuzzy search over the folder and all its subfolders; `Ctrl+L` takes a path with fzf-style suggestions
+  `Ctrl+F` opens a fuzzy search over the folder and all its subfolders, with filters such as `type:image`, `size:>10M` or
+  `modified:<7d`; `Ctrl+L` takes a path with fzf-style suggestions
   and jumps to folders you already visited, like zoxide. Shortcuts stay quiet while you type a name. The mouse works the way
   you expect too: drag and drop, rubber-band selection, tabs you can pull out into windows.
 - **Controlled by an AI assistant, or a script.** Every window answers on a local socket: `fili-file ctl state` says
@@ -48,6 +49,21 @@ without a toolkit's theming layers.
   Electron, no browser engine.
 - **Themable down to the pixel.** Colors, fonts, sizes and radii are plain TOML, light and dark follow the desktop, and any
   freedesktop icon theme works. The defaults are one coherent look; you change only the lines you care about.
+
+## Search filters
+
+Words are matched fuzzily against the path; filters narrow the results, alone or with words. `report type:pdf size:>1M`
+
+| Filter | Values |
+| --- | --- |
+| `type:` | `image`, `video`, `audio`, `text`, `doc`, `archive`, `folder`, or an extension (`type:rs`). Several are alternatives. |
+| `size:` | `>10M`, `<500k`, `>=1.5G`; without a sign, at least. Folders are left out. |
+| `modified:` | `today`, `yesterday`, `week`, `month`, `year`, `<7d` (within), `>1y` (older), `2026`, `2026-12`, `2026-12-07` |
+
+Right-clicking a column header (Name, Size, Modified, Kind) puts the usual ones in the search field.
+
+French spellings work too (`taille:`, `modifié:`, `type:dossier`, `modifié:hier`). Filters alone list the biggest files
+first with `size:`, else the latest first with `modified:`.
 
 ## Resources
 

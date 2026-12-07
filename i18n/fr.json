@@ -342,5 +342,21 @@
  "Templates": "Modèles",
  "Remote": "Distant",
  "Cloud": "Nuage",
- "Bookmark": "Signet"
+ "Bookmark": "Signet",
+ "Search, type:pdf…": "Chercher, type:pdf…",
+ "Only Folders": "Seulement les dossiers",
+ "Only Images": "Seulement les images",
+ "Only Videos": "Seulement les vidéos",
+ "Only Audio Files": "Seulement les fichiers audio",
+ "Only Documents": "Seulement les documents",
+ "Only Archives": "Seulement les archives",
+ "Smaller than 100 KiB": "Moins de 100 Kio",
+ "Larger than 1 MiB": "Plus de 1 Mio",
+ "Larger than 100 MiB": "Plus de 100 Mio",
+ "Larger than 1 GiB": "Plus de 1 Gio",
+ "Modified Today": "Modifié aujourd’hui",
+ "Modified in the Last 7 Days": "Modifié ces 7 derniers jours",
+ "Modified in the Last 30 Days": "Modifié ces 30 derniers jours",
+ "Not Modified for a Year": "Non modifié depuis un an",
+ "Remove This Filter": "Retirer ce filtre"
 }

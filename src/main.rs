@@ -23,6 +23,7 @@ mod pick;
 mod portal;
 mod print;
 mod process_name;
+mod query;
 mod spare;
 mod state;
 mod tools;

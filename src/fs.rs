@@ -320,14 +320,22 @@ fn skipped_dir(name: &str, parent: &Path) -> bool {
 // metadata (name = relative path, the rest is filled in for the displayed results only). Hidden folders are
 // only walked if hidden; slow mounts (network, cloud drives) below root are listed but not entered, unless the
 // search starts inside one. emit receives the items in batches; stops at cap items or when emit returns false.
-pub fn walk(root: &Path, hidden: bool, cap: usize, emit: impl FnMut(Vec<Entry>) -> bool + Send) {
+// metadata: the size and the date of change are read too (a search filtering on them), else left at zero
+pub fn walk(
+    root: &Path,
+    hidden: bool,
+    metadata: bool,
+    cap: usize,
+    emit: impl FnMut(Vec<Entry>) -> bool + Send,
+) {
     let mounts = slow_mounts(&fs::read_to_string("/proc/self/mountinfo").unwrap_or_default());
-    walk_with(root, hidden, cap, &mounts, emit);
+    walk_with(root, hidden, metadata, cap, &mounts, emit);
 }
 
 pub fn walk_with(
     root: &Path,
     hidden: bool,
+    metadata: bool,
     cap: usize,
     mounts: &[PathBuf],
     emit: impl FnMut(Vec<Entry>) -> bool + Send,
@@ -409,12 +417,13 @@ pub fn walk_with(
                             {
                                 subs.push(sub.clone());
                             }
+                            let meta = if metadata { d.metadata().ok() } else { None };
                             batch.push(Entry {
                                 path: full.to_string_lossy().into_owned(),
                                 name: sub.to_string_lossy().into_owned(),
                                 is_dir,
-                                size: 0,
-                                mtime: 0,
+                                size: meta.as_ref().map_or(0, |m| m.len()),
+                                mtime: meta.as_ref().map_or(0, |m| m.mtime()),
                                 exec: false,
                                 created: 0,
                                 mode: 0,
@@ -454,7 +463,7 @@ fn digits(it: &mut std::iter::Peekable<std::str::Chars>) -> String {
     s
 }
 
-fn fold(c: char) -> char {
+pub(crate) fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
         'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
         'ç' => 'c',
@@ -490,7 +499,7 @@ pub fn size(n: u64) -> String {
 }
 
 // Local time (y, m, d, h, min, day of the year)
-fn local(t: i64) -> (i32, i32, i32, i32, i32, i32) {
+pub(crate) fn local(t: i64) -> (i32, i32, i32, i32, i32, i32) {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     let t = t as libc::time_t;
     unsafe { libc::localtime_r(&t, &mut tm) };
@@ -665,7 +674,7 @@ mod walk_tests {
         fs::create_dir_all(&deep).unwrap();
         fs::write(deep.join("target.txt"), "x").unwrap();
         let mut all = Vec::new();
-        walk(&root, false, 1000, |b| {
+        walk(&root, false, false, 1000, |b| {
             all.extend(b);
             true
         });
@@ -689,7 +698,7 @@ mod walk_tests {
 
     fn names(root: &Path, mounts: &[PathBuf]) -> Vec<String> {
         let mut all = Vec::new();
-        walk_with(root, false, 100_000, mounts, |b| {
+        walk_with(root, false, false, 100_000, mounts, |b| {
             all.extend(b.into_iter().map(|e| e.name));
             true
         });
