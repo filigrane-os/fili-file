@@ -10,7 +10,7 @@ const APP: &str = "fili-file";
 
 #[derive(Debug, PartialEq)]
 pub struct Config {
-    pub view: Option<String>, // "list" | "grid"
+    pub view: Option<String>, // "list" | "grid" | "columns"
     pub show_hidden: bool,
     pub window_buttons: bool, // close and window-actions buttons at the right of the toolbar
     pub sort: i32,            // index into fs::Key
@@ -86,7 +86,7 @@ pub fn parse(text: &str) -> Config {
         };
         let v = v.trim().trim_matches('"').trim();
         match k.trim() {
-            "view" if v == "list" || v == "grid" => c.view = Some(v.into()),
+            "view" if v == "list" || v == "grid" || v == "columns" => c.view = Some(v.into()),
             "show_hidden" => c.show_hidden = v == "true",
             "window_buttons" => c.window_buttons = v != "false",
             "sort" => {

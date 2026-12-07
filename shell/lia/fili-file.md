@@ -1,7 +1,7 @@
 # Casier (`fili-file`)
 
 Casier is the file manager. Its window is commanded with `fili-file ctl [--pid PID]` (the window in front by default):
-- `state` (folder, selection, view), `actions` (every action of its menu), `action NAME [ARG]` (the same action as the menu or the shortcut, with Casier's own undo and confirmations), `goto PATH`, `reveal PATH`, `select [--add|--none|--pattern GLOB] < paths`, `tab new|close|switch|move|detach`, `view list|icons`, `hidden on|off`, `preview on|off`, `sort COLUMN [asc|desc]`.
+- `state` (folder, selection, view), `actions` (every action of its menu), `action NAME [ARG]` (the same action as the menu or the shortcut, with Casier's own undo and confirmations), `goto PATH`, `reveal PATH`, `select [--add|--none|--pattern GLOB] < paths`, `tab new|close|switch|move|detach`, `view list|icons|columns`, `hidden on|off`, `preview on|off`, `sort COLUMN [asc|desc]`.
 - "This", "these files", "here" = the selection and folder of the window: `fili-file ctl state`, or the `selection` and `location` fields of `~/.local/state/filigrane/context.json`.
 - "What fills my disk?": `action disk-usage` opens Disk Usage on the folder shown (a map of what takes the space, in place of the file list; caches and build folders marked as regenerable; `goto usage:` measures the home folder; `state` gives `disk_usage`). For an answer in words, `du -xh --max-depth=1 FOLDER | sort -h` is enough.
 - Fast path: for a named file or folder, go straight to `fili-tx`, no need to open the window or read its state. `ctl actions` only when you do not know an action name.

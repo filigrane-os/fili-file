@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.30.0
+
+- Column view (View > View as Columns, Ctrl+3), as in the Finder: the parent folders, the folder shown and the content of the selected folder (or the preview of the selected file) side by side, with a horizontal scroll bar (fili-ui 0.24.1).
+
 ## 1.29.0
 
 - Print: the selection is one job in the Print panel

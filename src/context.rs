@@ -41,7 +41,7 @@ fn json(s: &str) -> String {
 const ABOUT: &str = "File manager. location = folder shown (results = title if a result list from ctl show replaces its content), selection = paths the user selected (absolute). \
 Act on files with normal shell tools (mv, cp, rg, sha256sum, tar...) using these paths; prefer the shell for batch work. \
 fili-file shows changes live (inotify), so no refresh call is needed. To change files use fili-tx (mv, mv - for batches, trash, mkdir, cp), never bare mv/rm: fili-tx undo reverts the whole request. \
-To take the user somewhere: fili-file ctl goto PATH (a file is selected in its folder). Menu commands (the fili-bar menu): fili-file ctl action new-folder|new-file|copy|paste|rename|trash|undo|reload|... acts on the user's selection. Every ctl command prints a JSON answer and exits 1 with the reason if it did not happen (unknown or disabled action, bad path). fili-file ctl state prints the window state (tabs, folder, selection, view, tasks, open dialog); fili-file ctl actions lists the commands with label, shortcut and whether they are enabled now. Commands with an argument skip their dialog: ctl action rename NAME | new-folder NAME | new-file NAME | select-matching GLOB | compress NAME[.zip|.7z|.tar.gz|.tar.xz|.tar.zst] | extract PASSWORD | search TEXT | path PATH. Selection: ctl select < paths (replaces), select --add < paths, select --none, select --pattern GLOB (paths must be in the folder shown). ctl reveal PATH opens the parent and selects the item; ctl tab new [PATH]|close [N]|switch N|move FROM TO|detach [N] (the tab becomes its own window); ctl view list|icons; hidden on|off; preview on|off; sort name|size|modified|kind|created|permissions|owner [asc|desc]. ctl dialog accept|cancel (a name conflict also replace|skip|both) answers the open dialog; ctl width column NAME PX|reset and width preview PX|reset set the column and preview panel widths; action quick-look (Space) opens the quick look window. To show search results in this window: \
+To take the user somewhere: fili-file ctl goto PATH (a file is selected in its folder). Menu commands (the fili-bar menu): fili-file ctl action new-folder|new-file|copy|paste|rename|trash|undo|reload|... acts on the user's selection. Every ctl command prints a JSON answer and exits 1 with the reason if it did not happen (unknown or disabled action, bad path). fili-file ctl state prints the window state (tabs, folder, selection, view, tasks, open dialog); fili-file ctl actions lists the commands with label, shortcut and whether they are enabled now. Commands with an argument skip their dialog: ctl action rename NAME | new-folder NAME | new-file NAME | select-matching GLOB | compress NAME[.zip|.7z|.tar.gz|.tar.xz|.tar.zst] | extract PASSWORD | search TEXT | path PATH. Selection: ctl select < paths (replaces), select --add < paths, select --none, select --pattern GLOB (paths must be in the folder shown). ctl reveal PATH opens the parent and selects the item; ctl tab new [PATH]|close [N]|switch N|move FROM TO|detach [N] (the tab becomes its own window); ctl view list|icons|columns; hidden on|off; preview on|off; sort name|size|modified|kind|created|permissions|owner [asc|desc]. ctl dialog accept|cancel (a name conflict also replace|skip|both) answers the open dialog; ctl width column NAME PX|reset and width preview PX|reset set the column and preview panel widths; action quick-look (Space) opens the quick look window. To show search results in this window: \
 find them with fd/rg/find, then fili-file ctl show 'TITLE' < paths (one absolute path per line); both bring the window forward.";
 
 // results: title of the list of results shown (empty: the normal folder)
@@ -219,7 +219,7 @@ fn raise(pid: &str) {
 }
 
 const USAGE: &str = "usage: fili-file ctl [--pid PID] goto PATH | reveal PATH | show TITLE < paths | action NAME [ARG] | state | actions | \
-select [--add | --none | --pattern GLOB] < paths | tab new [PATH] | tab close [N] | tab switch N | tab move FROM TO | tab detach [N] | view list|icons | hidden on|off | \
+select [--add | --none | --pattern GLOB] < paths | tab new [PATH] | tab close [N] | tab switch N | tab move FROM TO | tab detach [N] | view list|icons|columns | hidden on|off | \
 preview on|off | sort COLUMN [asc|desc] | dialog accept|cancel|replace|skip|both | width column NAME PX|reset | width preview PX|reset";
 
 // Splits the --pid option from the rest of the arguments
@@ -332,7 +332,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
             false,
             false,
         ),
-        "view" => req(enumerated(&["list", "icons"])?, false, false),
+        "view" => req(enumerated(&["list", "icons", "columns"])?, false, false),
         "hidden" | "preview" => req(enumerated(&["on", "off"])?, false, false),
         "sort" => match rest {
             [col] => req(col.clone(), false, false),

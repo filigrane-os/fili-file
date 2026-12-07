@@ -65,6 +65,7 @@
       "children": [
         { "label": "View as List", "keys": "Ctrl+1", "exec": "fili-file ctl --pid %pid action view-list" },
         { "label": "View as Icons", "keys": "Ctrl+2", "exec": "fili-file ctl --pid %pid action view-icons" },
+        { "label": "View as Columns", "keys": "Ctrl+3", "exec": "fili-file ctl --pid %pid action view-columns" },
         { "label": "Show Preview", "keys": "Ctrl+Shift+P", "exec": "fili-file ctl --pid %pid action toggle-preview" },
         { "label": "Show Hidden Files", "keys": "Ctrl+H", "exec": "fili-file ctl --pid %pid action toggle-hidden" },
         { "sep": true },

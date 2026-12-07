@@ -312,10 +312,12 @@ def _():
     app.fails("action", "detach-tab", containing="disabled")
 
 
-@test("display: list/icons, preview, sort")
+@test("display: list/icons/columns, preview, sort")
 def _():
     app.ok("view", "icons")
     eq(app.state()["view"], "icons")
+    app.ok("view", "columns")
+    eq(app.state()["view"], "columns")
     app.ok("view", "list")
     eq(app.state()["view"], "list")
     app.ok("preview", "on")
