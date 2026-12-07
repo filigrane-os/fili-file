@@ -27,7 +27,6 @@ fn main() {
                 "qml/PathBar.qml",
                 "qml/FileList.qml",
                 "qml/ColumnPane.qml",
-                "qml/ColumnsBar.qml",
                 "qml/ColumnsStrip.qml",
                 "qml/Preview.qml",
                 "qml/QuickLook.qml",
