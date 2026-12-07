@@ -574,7 +574,7 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "shareSend"]
         fn share_send(self: &Fili, proto: &QString, id: &QString, name: &QString, paths: &QString);
-        // Files (one path per line) in the Print panel (fili-print), one panel each: how many were handed over (folders are skipped)
+        // Files (one path per line) as one job in the Print panel (fili-print): how many were handed over (folders are skipped)
         #[qinvokable]
         #[cxx_name = "printFiles"]
         fn print_files(self: &Fili, paths: &QString) -> i32;
@@ -4282,14 +4282,17 @@ impl Fili {
     }
 
     pub fn print_files(&self, paths: &QString) -> i32 {
-        let mut done = 0;
-        for file in crate::print::printable(&paths.to_string()) {
-            match fili_ui::print::print_file("fili-file", &crate::print::title(&file), &file) {
-                Ok(()) => done += 1,
-                Err(e) => crate::logs::push(crate::logs::WARN, "print", &format!("{}: {e}", file.display())),
+        let files = crate::print::printable(&paths.to_string());
+        if files.is_empty() {
+            return 0;
+        }
+        match crate::print::print(&files) {
+            Ok(()) => files.len() as i32,
+            Err(e) => {
+                crate::logs::push(crate::logs::WARN, "print", &e.to_string());
+                0
             }
         }
-        done
     }
 
     pub fn connect_server(
