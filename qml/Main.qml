@@ -951,8 +951,39 @@ ApplicationWindow {
         menu.open(p.x, p.y, list);
     }
     // Columns of the list: right click on a header (the name is always there)
-    function openColumnsMenu(p) {
-        const list = [{ id: "", label: Fili.tr("Name"), checked: true, enabled: false }];
+    // Search filters offered by a column header (see query.rs for the syntax); the name offers the types
+    function columnFilters(column) {
+        const types = [
+            { id: "filter:type:folder", label: Fili.tr("Only Folders") },
+            { id: "filter:type:image", label: Fili.tr("Only Images") },
+            { id: "filter:type:video", label: Fili.tr("Only Videos") },
+            { id: "filter:type:audio", label: Fili.tr("Only Audio Files") },
+            { id: "filter:type:doc", label: Fili.tr("Only Documents") },
+            { id: "filter:type:archive", label: Fili.tr("Only Archives") }
+        ];
+        const sizes = [
+            { id: "filter:size:<100k", label: Fili.tr("Smaller than 100 KiB") },
+            { id: "filter:size:>1M", label: Fili.tr("Larger than 1 MiB") },
+            { id: "filter:size:>100M", label: Fili.tr("Larger than 100 MiB") },
+            { id: "filter:size:>1G", label: Fili.tr("Larger than 1 GiB") }
+        ];
+        const dates = [
+            { id: "filter:modified:today", label: Fili.tr("Modified Today") },
+            { id: "filter:modified:week", label: Fili.tr("Modified in the Last 7 Days") },
+            { id: "filter:modified:month", label: Fili.tr("Modified in the Last 30 Days") },
+            { id: "filter:modified:>1y", label: Fili.tr("Not Modified for a Year") }
+        ];
+        const key = column === "size" ? "size" : column === "modified" ? "modified" : column === "name" || column === "kind" ? "type" : "";
+        if (key === "")
+            return [];
+        const list = key === "size" ? sizes : key === "modified" ? dates : types;
+        if (searchInput.text !== folder.withFilter(searchInput.text, key + ":"))
+            list.push({ id: "filter:" + key + ":", label: Fili.tr("Remove This Filter") });
+        list.push({ separator: true });
+        return list;
+    }
+    function openColumnsMenu(p, column) {
+        const list = win.columnFilters(column).concat([{ id: "", label: Fili.tr("Name"), checked: true, enabled: false }]);
         files.allColumns.forEach(c => list.push({ id: "col:" + c.key, label: c.label, checked: files.enabledKeys.indexOf(c.key) >= 0 }));
         menu.open(p.x, p.y, list);
     }
@@ -986,6 +1017,8 @@ ApplicationWindow {
             win.show(folder.sortBy(parseInt(id.slice(5)), files.currentIndex));
             files.scrollTop();
         }
+        else if (id.startsWith("filter:"))
+            searchInput.text = folder.withFilter(searchInput.text, id.slice(7));
         else if (id.startsWith("col:")) {
             const key = id.slice(4);
             const on = files.enabledKeys.indexOf(key) >= 0;
@@ -1141,7 +1174,8 @@ ApplicationWindow {
             width: Math.max(160, Math.min(240, toolbar.width * 0.2))
             search: true
             active: folder.filter !== ""
-            placeholder: Fili.tr("Search")
+            // Says that filters exist (the column headers offer them too)
+            placeholder: Fili.tr("Search, type:pdf…")
             onTextChanged: if (text !== folder.filter) folder.setFilter(text)
             // Enter and Esc hand the keys back to the list; ↓ (the field gives up its focus) too
             onAccepted: files.focusList()
@@ -1395,7 +1429,7 @@ ApplicationWindow {
         onGoUp: win.show(folder.up())
         onDropped: (urls, dest, copy) => folder.dropItems(urls, dest, copy)
         onContext: (x, y) => win.openMenu(files.mapToItem(null, x, y))
-        onHeaderContext: (x, y) => win.openColumnsMenu(files.mapToItem(null, x, y))
+        onHeaderContext: (x, y, key) => win.openColumnsMenu(files.mapToItem(null, x, y), key)
     }
     }
     Rectangle {

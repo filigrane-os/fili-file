@@ -301,7 +301,7 @@ Rectangle {
         Fili.setColumns(keys.join(","));
         enabledKeys = keys;
     }
-    signal headerContext(real x, real y)
+    signal headerContext(real x, real y, string key)
     readonly property int pad: FiliTheme.space3
     // Start of the name in a row: margin, icon, gap
     readonly property int nameInset: FiliTheme.space2 + FiliTheme.iconSize + FiliTheme.space2
@@ -346,7 +346,7 @@ Rectangle {
                     onClicked: e => {
                         if (e.button === Qt.RightButton) {
                             const p = mapToItem(view, e.x, e.y);
-                            view.headerContext(p.x, p.y);
+                            view.headerContext(p.x, p.y, col.modelData.key);
                         } else {
                             view.select(view.folder.sortBy(col.modelData.sort, view.currentIndex));
                             view.scrollTop();

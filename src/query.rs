@@ -181,6 +181,29 @@ impl Query {
     }
 }
 
+// The search text with this filter ("size:>1M") in place of any other of the same kind, the words and the other
+// filters kept. A filter without a value ("size:") removes it.
+pub fn with_filter(text: &str, filter: &str) -> String {
+    let key = |word: &str| {
+        let (k, _) = word.split_once(':')?;
+        match k.chars().map(fs::fold).collect::<String>().as_str() {
+            "type" | "kind" => Some("type"),
+            "size" | "taille" => Some("size"),
+            "modified" | "modifie" => Some("modified"),
+            _ => None,
+        }
+    };
+    let new = key(filter);
+    let mut words: Vec<&str> = text
+        .split_whitespace()
+        .filter(|w| new.is_none() || key(w) != new)
+        .collect();
+    if !filter.ends_with(':') {
+        words.push(filter);
+    }
+    words.join(" ")
+}
+
 // The n first items in the order of `cmp`, sorted: a search keeps a few hundred results out of hundreds of thousands,
 // sorting them all at each key would freeze the window
 pub fn best<T>(items: &mut Vec<T>, n: usize, mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering) {
@@ -277,6 +300,14 @@ mod tests {
             best(&mut some, n, |a, b| a.cmp(b));
             assert_eq!(some, (0..n.min(1000) as u32).collect::<Vec<_>>(), "{n}");
         }
+    }
+
+    #[test]
+    fn a_chosen_filter_replaces_the_one_of_its_kind() {
+        let text = "report taille:>1M type:pdf";
+        assert_eq!(with_filter(text, "size:>10M"), "report type:pdf size:>10M");
+        assert_eq!(with_filter(text, "size:"), "report type:pdf");
+        assert_eq!(with_filter("", "modified:today"), "modified:today");
     }
 
     #[test]

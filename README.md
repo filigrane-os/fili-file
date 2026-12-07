@@ -60,6 +60,8 @@ Words are matched fuzzily against the path; filters narrow the results, alone or
 | `size:` | `>10M`, `<500k`, `>=1.5G`; without a sign, at least. Folders are left out. |
 | `modified:` | `today`, `yesterday`, `week`, `month`, `year`, `<7d` (within), `>1y` (older), `2026`, `2026-12`, `2026-12-07` |
 
+Right-clicking a column header (Name, Size, Modified, Kind) puts the usual ones in the search field.
+
 French spellings work too (`taille:`, `modifié:`, `type:dossier`, `modifié:hier`). Filters alone list the biggest files
 first with `size:`, else the latest first with `modified:`.
 

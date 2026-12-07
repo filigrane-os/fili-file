@@ -148,6 +148,10 @@ pub mod qobject {
         // as the given paths
         #[qinvokable]
         fn matching(self: &FolderModel, pattern: &QString) -> QString;
+        // The search text with a filter chosen in a column header
+        #[qinvokable]
+        #[cxx_name = "withFilter"]
+        fn with_filter(self: &FolderModel, text: &QString, filter: &QString) -> QString;
         #[qinvokable]
         #[cxx_name = "sameKind"]
         fn same_kind(self: &FolderModel, paths: &QString) -> QString;
@@ -2466,6 +2470,13 @@ impl FolderModel {
     pub fn has(&self, path: &QString) -> bool {
         let p = path.to_string();
         self.rows.iter().any(|e| e.path == p)
+    }
+
+    pub fn with_filter(&self, text: &QString, filter: &QString) -> QString {
+        QString::from(&crate::query::with_filter(
+            &text.to_string(),
+            &filter.to_string(),
+        ))
     }
 
     pub fn matching(&self, pattern: &QString) -> QString {
