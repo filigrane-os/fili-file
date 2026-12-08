@@ -127,30 +127,60 @@ Accents, in dark and light:
 
 ## Features
 
-- List, icon and column views, tabs (drag a tab out to detach it), live updates of the folder shown (inotify)
-- Copy, cut, paste, drag and drop, bulk rename, undo, trash (including the trash of other volumes)
-- Quick look (Space), preview panel, thumbnails for images and PDF, file info with SHA-256
-- Compress and extract (zip, 7z, tar.gz/xz/zst, with passwords), built in: Casier drives `tar`, `zip` and `7z`
-  (**Archiveur**, below, is the same engine without a window)
-- Volumes, USB drives, MTP phones and network places (SMB, SFTP) through udisks and gvfs; the servers announced on
-  the local network (NAS boxes, Macs, Linux machines with Samba or SSH) are listed in the sidebar by themselves, one click
-  opens Connect to Server with their address filled in (multicast DNS, no daemon needed). A server is one row in the
-  sidebar, its shares are its folders, and the password can be kept in your keyring so that favorites inside a share
-  reconnect with a click
-- File chooser portal backend (`org.freedesktop.impl.portal.FileChooser`) so browsers use it for "Open" and "Save as"
-- Controllable from a terminal or an assistant: `fili-file ctl actions`, `fili-file ctl state`, `fili-file ctl action NAME`
-- Any freedesktop icon theme, light and dark mode that follows the desktop, fully themable colors and fonts
-- **Open With** and double click launch the application directly; when it is already running, its window is brought to
-  the front (niri), since Wayland does not let it take the focus by itself
-- **Window buttons** at the far right of the toolbar: Close, and a Window panel with one pictogram tile for every niri
-  window action (fullscreen, maximize, fill the width, preset widths and heights, center, floating, move or join columns,
-  tabbed column, overview, send to another workspace or monitor, screenshot). It opens with `Ctrl+Shift+W`, is driven
-  with the arrow keys (first tile preselected, Enter runs it), highlights what describes the window now (fullscreen,
-  floating, full width), adapts its layout to the room the window leaves, and says what an action will really do (a
-  window sharing its column leaves it instead of joining the neighbour). Outside niri it offers fullscreen, maximize and
-  minimize. Hide the buttons with `window_buttons = false` or from the Window menu of the bar
-- Sorted by modification date, most recent first, by default (any column, either direction; changing the sort scrolls
-  back to the top); mouse wheel and touchpad scrolling with inertia
+**Views and navigation**
+- List, icon and column views; sort options, hidden files; live updates of the folder shown (inotify).
+- Tabs: reorder, detach, pin, close others or to the right, Ctrl+click or middle click opens in a new tab, files dropped on a
+  tab.
+- Split panes (Ctrl+Shift+D / E), zoom (Ctrl+Shift+Return), move between them (Ctrl+Alt+arrows), drag grips and dividers; a
+  drag between panes moves (Ctrl copies).
+- Path bar with suggestions and frequent folders.
+- Sidebar: favorites (reorder, choose the icon), recents, volumes, network, foldable sections, rail (Ctrl+B).
+
+**Files**
+- Copy, cut, paste, duplicate, drag and drop, undo, trash, put back, empty the trash, task queue.
+- New folder, new file (Ctrl+Alt+N), rename in place, bulk rename with preview.
+- Select all, invert, matching a pattern, same kind, rubber band.
+- Copy the full path, the name, the name without extension or the parent folder.
+- Info with SHA-256.
+- Open With, Other… (with "always"), Edit and Edit With, terminal programs, Open Terminal Here.
+
+**Finding and looking**
+- Fuzzy search through subfolders with filters (see [Search filters](#search-filters)); slow mounts and folders such as
+  `.git` and `node_modules` are skipped.
+- Built-in **Quick Look** (Space): pictures, animations, video, audio, text, tables and archive listings (selectable,
+  Ctrl+drag a block), PDF with selection and zoom, Open in Épreuve.
+- Preview column, thumbnails.
+- **Disk Usage** (Ctrl+Shift+U): a map coloured by kind, marking what can be regenerated; trash from it, with undo.
+
+**Archives, volumes, network**
+- Compress and extract zip, 7z and tar.* with passwords; the same without a window ([Archiveur](#archiveur-compress-and-extract-without-a-window)).
+- USB drives, phones (MTP), SMB, SFTP, FTP; servers discovered on the network, Connect to Server (Ctrl+K), passwords in the
+  keyring, shares of a server.
+
+**With the other applications**
+- Nearby and Share: LocalSend, Bluetooth, Facteur, Conversations.
+- Print the selection (Ctrl+P) through Épreuve.
+- File chooser of browsers and other programs (portal, below).
+- "Add to Note" in Carnet with the selected files; files dropped on Aéroport type their paths, on Facteur attach them.
+
+**Driving it**
+- `fili-file ctl`: `state`, `actions`, `action`, `goto` (folders, `network:`, `nearby:`, `usage:`), `show`, `select`, tabs,
+  view and sort.
+- Optional resident mode (`fili-file spare on|off|status|auto`); `--version`, `--help`.
+- Icon themes of freedesktop with variants for light icons.
+
+## On the Filigrane desktop
+
+- The whole menu of the window, shortcuts included, in the global menu of the fili-bar.
+- **`ctl`**: `fili-file ctl …` drives the open window with named commands, listed in `shell/ctl/` (`fili-api show fili-file`) and
+  checked against the code by the CI. Scripts and the assistant call a command by its name instead of reading screenshots or
+  simulating keystrokes: faster, more reliable, and far fewer tokens.
+- **Lia** (optional): the button of the header, "Ask Lia…" in the menu or Mod+Ctrl+Y opens a session scoped to this
+  application, which already knows its commands.
+- Named themes, light, dark and accent followed live; header and status bar can be hidden; window buttons, window actions
+  panel and Minimize.
+- Debug panel (Ctrl+Shift+L) and log; a real bug becomes an incident (nothing is reported without your agreement).
+- About card, French translation, optional settings in `~/.config/filigrane/fili-file.toml`.
 
 ## Archiveur: compress and extract without a window
 
