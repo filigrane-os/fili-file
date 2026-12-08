@@ -10,6 +10,8 @@ FiliSidebar {
     id: side
     property string current
     signal open(string path)
+    // A place opened in a new tab (Ctrl+click, middle click)
+    signal openInTab(string path)
     // A server found on the network was clicked: Connect to Server opens with its address
     signal connectTo(string address)
     // A server of the sidebar was clicked: its shares are listed
@@ -211,6 +213,17 @@ FiliSidebar {
                     Component.onCompleted: if (reorderable) side.favRows[at] = row
                     Component.onDestruction: if (side.favRows[at] === row) delete side.favRows[at]
                     onClicked: { Fili.keyNav = false; side.cursor = at; side.activate(place); }
+                    // Ctrl+click or middle click on a folder: a new tab; anything else goes on to the row
+                    MouseArea {
+                        anchors.fill: parent
+                        z: 10
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                        onPressed: e => {
+                            const tab = e.button === Qt.MiddleButton || (e.modifiers & Qt.ControlModifier);
+                            e.accepted = tab && row.place.path !== "" && !/^[a-z]+:/.test(row.place.path);
+                        }
+                        onClicked: side.openInTab(row.place.path)
+                    }
                     onContextRequested: (x, y) => {
                         if (place.path !== "" && !/^[a-z]+:$/.test(place.path))
                             side.context(place.path, place.removable, place.section === Fili.tr("Recents"), x, y);

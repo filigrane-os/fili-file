@@ -38,6 +38,8 @@ Rectangle {
     }
     property bool windowActive: true
     signal openRow(int row)
+    // A folder opened in a new tab (middle click, Ctrl+double-click)
+    signal openInTab(string path)
     signal goUp()
     signal dropped(string urls, string dest, bool copy)
     // Right click (or Menu key): position in this view; row = -1 outside the rows
@@ -50,7 +52,10 @@ Rectangle {
     property int anchor: 0
     // Search results the user points at, scrolls or selects stop being reordered while the search goes on
     onSelectedChanged: if (Object.keys(selected).length > 0) folder.hold()
+    // The pointer is over the list (the pane shows its tools then)
+    readonly property bool hovered: hover.hovered
     HoverHandler {
+        id: hover
         // A pointer that moves, not one left there while typing
         property point last: Qt.point(-1, -1)
         onHoveredChanged: last = Qt.point(-1, -1)
@@ -263,7 +268,20 @@ Rectangle {
         { key: "owner", sort: 6, role: "owner", label: Fili.tr("Owner"), width: 100, align: Text.AlignLeft }
     ]
     property var enabledKeys: Fili.columns().split(",")
-    readonly property var cols: columns ? [] : allColumns.filter(c => enabledKeys.indexOf(c.key) >= 0)
+    readonly property var enabledCols: columns ? [] : allColumns.filter(c => enabledKeys.indexOf(c.key) >= 0)
+    // Columns that fit (a narrow window or pane): the last ones go first, so that the name keeps 200 px with the others at
+    // 35 % of their width at least
+    readonly property var cols: {
+        let room = view.width - 2 * FiliTheme.space2 - 200;
+        const out = [];
+        for (const c of enabledCols) {
+            room -= baseWidth(c) * 0.35;
+            if (room < 0)
+                break;
+            out.push(c);
+        }
+        return out;
+    }
     // Widths chosen by the user (drag the left edge of a header), kept in the state: {key: px}
     property var colWidths: loadWidths()
     function loadWidths() {
@@ -780,7 +798,7 @@ Rectangle {
                 hoverEnabled: true
                 drag.target: ghost
                 drag.threshold: 8
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 property bool collapse: false
                 onPressed: e => {
                     if (e.button === Qt.RightButton) {
@@ -790,6 +808,11 @@ Rectangle {
                         }
                         const p = area.mapToItem(view, e.x, e.y);
                         view.context(p.x, p.y);
+                        return;
+                    }
+                    if (e.button === Qt.MiddleButton) {
+                        if (row.isDir)
+                            view.openInTab(row.path);
                         return;
                     }
                     Fili.keyNav = false;
@@ -823,7 +846,13 @@ Rectangle {
                         view.pick(row.index);
                     collapse = false;
                 }
-                onDoubleClicked: view.openRow(row.index)
+                onDoubleClicked: e => {
+                    // Ctrl+click picks: Ctrl+double-click opens a folder in a new tab
+                    if ((e.modifiers & Qt.ControlModifier) && row.isDir)
+                        view.openInTab(row.path);
+                    else
+                        view.openRow(row.index);
+                }
             }
         }
     }

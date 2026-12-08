@@ -80,59 +80,62 @@ Item {
         return out;
     }
 
-    ListView {
+    // The crumbs in a row, its end kept in view: a path longer than the bar loses its first crumbs on the left
+    Item {
         id: crumbList
+        readonly property int count: bar.crumbs.length
         anchors.fill: parent
         visible: !bar.editing
-        orientation: ListView.Horizontal
-        interactive: false
         clip: true
-        model: bar.crumbs
-        spacing: 0
-        onCountChanged: positionViewAtEnd()
-        onWidthChanged: positionViewAtEnd()
-        delegate: Row {
-            id: crumb
-            required property var modelData
-            required property int index
-            readonly property bool last: index === crumbList.count - 1
-            height: crumbList.height
-            Text {
-                visible: crumb.index > 0
-                anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                horizontalAlignment: Text.AlignHCenter
-                text: ""
-                font.family: FiliTheme.icons
-                font.pixelSize: 9
-                color: FiliTheme.muted
-            }
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: label.implicitWidth + 2 * FiliTheme.space2
-                height: Math.min(22, bar.height)
-                radius: FiliTheme.radiusControl
-                color: area.containsMouse && !crumb.last ? FiliTheme.surfaceHover : "transparent"
-                Text {
-                    id: label
-                    anchors.centerIn: parent
-                    text: crumb.modelData.name
-                    font.family: FiliTheme.font
-                    font.pixelSize: bar.fontSize
-                    font.weight: crumb.last ? FiliTheme.weightAccent : Font.Normal
-                    color: crumb.last ? FiliTheme.text : FiliTheme.textSecondary
-                }
-                MouseArea {
-                    id: area
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: e => {
-                        if (e.button === Qt.RightButton) {
-                            const p = area.mapToItem(null, e.x, e.y);
-                            bar.context(crumb.modelData.path, p.x, p.y);
-                        } else
-                            bar.open(crumb.modelData.path);
+        Row {
+            x: Math.min(0, crumbList.width - width)
+            height: parent.height
+            Repeater {
+                model: bar.crumbs
+                delegate: Row {
+                    id: crumb
+                    required property var modelData
+                    required property int index
+                    readonly property bool last: index === crumbList.count - 1
+                    height: crumbList.height
+                    Text {
+                        visible: crumb.index > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14
+                        horizontalAlignment: Text.AlignHCenter
+                        text: ""
+                        font.family: FiliTheme.icons
+                        font.pixelSize: 9
+                        color: FiliTheme.muted
+                    }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: label.implicitWidth + 2 * FiliTheme.space2
+                        height: Math.min(22, bar.height)
+                        radius: FiliTheme.radiusControl
+                        color: area.containsMouse && !crumb.last ? FiliTheme.surfaceHover : "transparent"
+                        Text {
+                            id: label
+                            anchors.centerIn: parent
+                            text: crumb.modelData.name
+                            font.family: FiliTheme.font
+                            font.pixelSize: bar.fontSize
+                            font.weight: crumb.last ? FiliTheme.weightAccent : Font.Normal
+                            color: crumb.last ? FiliTheme.text : FiliTheme.textSecondary
+                        }
+                        MouseArea {
+                            id: area
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: e => {
+                                if (e.button === Qt.RightButton) {
+                                    const p = area.mapToItem(null, e.x, e.y);
+                                    bar.context(crumb.modelData.path, p.x, p.y);
+                                } else
+                                    bar.open(crumb.modelData.path);
+                            }
+                        }
                     }
                 }
             }
