@@ -38,6 +38,8 @@ Rectangle {
     }
     property bool windowActive: true
     signal openRow(int row)
+    // A folder opened in a new tab (middle click, Ctrl+double-click)
+    signal openInTab(string path)
     signal goUp()
     signal dropped(string urls, string dest, bool copy)
     // Right click (or Menu key): position in this view; row = -1 outside the rows
@@ -796,7 +798,7 @@ Rectangle {
                 hoverEnabled: true
                 drag.target: ghost
                 drag.threshold: 8
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 property bool collapse: false
                 onPressed: e => {
                     if (e.button === Qt.RightButton) {
@@ -806,6 +808,11 @@ Rectangle {
                         }
                         const p = area.mapToItem(view, e.x, e.y);
                         view.context(p.x, p.y);
+                        return;
+                    }
+                    if (e.button === Qt.MiddleButton) {
+                        if (row.isDir)
+                            view.openInTab(row.path);
                         return;
                     }
                     Fili.keyNav = false;
@@ -839,7 +846,13 @@ Rectangle {
                         view.pick(row.index);
                     collapse = false;
                 }
-                onDoubleClicked: view.openRow(row.index)
+                onDoubleClicked: e => {
+                    // Ctrl+click picks: Ctrl+double-click opens a folder in a new tab
+                    if ((e.modifiers & Qt.ControlModifier) && row.isDir)
+                        view.openInTab(row.path);
+                    else
+                        view.openRow(row.index);
+                }
             }
         }
     }

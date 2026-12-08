@@ -420,6 +420,16 @@ ApplicationWindow {
             v.showRow(v.folder.go(path));
         return t;
     }
+    // A folder in a new tab right after the current one (Ctrl+click in the sidebar, middle click, Ctrl+double-click)
+    function openInTab(path) {
+        // A file dialog has no tabs: the folder opens in place
+        if (picking)
+            return open(path);
+        const t = tabs.slice();
+        t.splice(tabIndex + 1, 0, makeTab(path));
+        tabs = t;
+        selectTab(tabIndex + 1);
+    }
     // Show tab i (the others hide, their panes keep their folder)
     function selectTab(i) {
         if (i < 0 || i >= tabs.length)
@@ -1447,6 +1457,7 @@ ApplicationWindow {
         folded: sideState.folded
         current: win.nearby && !win.picking ? "nearby:" : win.usage && !win.picking ? "usage:" : win.networkView ? "network:" : win.folder.shown
         onOpen: p => win.open(p)
+        onOpenInTab: p => win.openInTab(p)
         onConnectTo: address => connectBox.open(address)
         onOpenServer: (uri, name) => Fili.listShares(uri, name)
         onDropped: (urls, dest, copy) => win.folder.dropItems(urls, dest, copy)
@@ -1747,6 +1758,7 @@ ApplicationWindow {
                         fp.activate();
                         win.openRow(row);
                     }
+                    onOpenInTab: p => win.openInTab(p)
                     onGoUp: {
                         fp.activate();
                         fp.showRow(paneModel.up());
