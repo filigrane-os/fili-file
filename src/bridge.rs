@@ -200,6 +200,10 @@ pub mod qobject {
         fn new_file(self: Pin<&mut FolderModel>) -> i32;
         #[qinvokable]
         fn undo(self: Pin<&mut FolderModel>);
+        // canUndo again from the operations of the other views (panes, windows)
+        #[qinvokable]
+        #[cxx_name = "syncShared"]
+        fn sync_shared(self: Pin<&mut FolderModel>);
         // Applications to open this file, as JSON: [{id, name}] (the preferred one first)
         #[qinvokable]
         #[cxx_name = "openWithList"]
@@ -749,7 +753,7 @@ use std::{
     process::{Command, Stdio},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -1266,12 +1270,21 @@ fn quick_look(path: &str) -> String {
     format!("other\n{}\n{}", meta.len(), mime)
 }
 
-static THUMBING: AtomicBool = AtomicBool::new(false);
-// Re-reading of the folder by inotify in progress / to redo (see live_reload)
-static RELOADING: AtomicBool = AtomicBool::new(false);
-static RELOAD_AGAIN: AtomicBool = AtomicBool::new(false);
-// Number of the index being built; any change cancels it
-static INDEX_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+// What every folder view of the process shares (the panes of a window, the windows): Ctrl+Z undoes the last operation
+// wherever it was made, and a cut in one pane is a move when pasted in another
+struct Shared {
+    undo: Vec<Undo>,
+    clipboard: Vec<String>,
+    clip_cut: bool,
+}
+static SHARED: std::sync::Mutex<Shared> = std::sync::Mutex::new(Shared {
+    undo: Vec::new(),
+    clipboard: Vec::new(),
+    clip_cut: false,
+});
+fn shared() -> std::sync::MutexGuard<'static, Shared> {
+    SHARED.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 // Name without the extension of a recognized archive (None: it is not an archive)
 fn archive_stem(name: &str) -> Option<String> {
@@ -1363,9 +1376,12 @@ pub struct FolderModelRust {
     history_back: Vec<String>,
     history_forward: Vec<String>,
     now: i64,
-    clipboard: Vec<String>,
-    clip_cut: bool,
-    undo: Vec<Undo>,
+    // Thumbnails being made, folder being read again by inotify / to read again (see live_reload), and the number of
+    // the index being built (any change cancels it): one of each per view
+    thumbing: Arc<AtomicBool>,
+    reloading: Arc<AtomicBool>,
+    reload_again: Arc<AtomicBool>,
+    index_gen: Arc<AtomicU64>,
     cancel: Arc<AtomicBool>,
     watcher: Option<Watcher>,
     column_watcher: Option<Watcher>,
@@ -1838,10 +1854,10 @@ impl FolderModel {
             .filter(|(_, t)| !thumb_known(t))
             .take(40)
             .collect();
-        if todo.is_empty() || THUMBING.swap(true, Ordering::SeqCst) {
+        if todo.is_empty() || self.thumbing.swap(true, Ordering::SeqCst) {
             return;
         }
-        let qt = self.qt_thread();
+        let (qt, thumbing) = (self.qt_thread(), self.thumbing.clone());
         std::thread::spawn(move || {
             for (src, out) in todo {
                 let Some(dir) = out.parent() else { continue };
@@ -1869,7 +1885,7 @@ impl FolderModel {
                     let _ = qt.queue(move |mut m| m.as_mut().thumb_ready(&QString::from(&src)));
                 }
             }
-            THUMBING.store(false, Ordering::SeqCst);
+            thumbing.store(false, Ordering::SeqCst);
         });
     }
 
@@ -1924,14 +1940,15 @@ impl FolderModel {
 
     // live: the batches go into the index in use and show as they come; otherwise all at once at the end
     fn walk_index(self: Pin<&mut Self>, live: bool) {
-        let serial = INDEX_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        let generation = self.index_gen.clone();
+        let serial = generation.fetch_add(1, Ordering::SeqCst) + 1;
         let (dir, hidden) = (PathBuf::from(&self.dir), self.show_hidden);
         let metadata = self.index_metadata;
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             let mut aside = Vec::new();
             fs::walk(&dir, hidden, metadata, 300_000, |batch| {
-                if INDEX_GEN.load(Ordering::SeqCst) != serial {
+                if generation.load(Ordering::SeqCst) != serial {
                     return false;
                 }
                 if !live {
@@ -1939,7 +1956,7 @@ impl FolderModel {
                     return true;
                 }
                 let _ = qt.queue(move |mut m| {
-                    if INDEX_GEN.load(Ordering::SeqCst) == serial {
+                    if m.index_gen.load(Ordering::SeqCst) == serial {
                         if let Some(i) = m.as_mut().rust_mut().index.as_mut() {
                             i.extend(batch);
                         }
@@ -1951,7 +1968,7 @@ impl FolderModel {
                 true
             });
             let _ = qt.queue(move |mut m| {
-                if INDEX_GEN.load(Ordering::SeqCst) == serial {
+                if m.index_gen.load(Ordering::SeqCst) == serial {
                     if !live {
                         m.as_mut().rust_mut().index = Some(aside);
                     }
@@ -1966,7 +1983,7 @@ impl FolderModel {
 
     // Drops the index (filter cleared, other folder): the computation in progress stops
     fn drop_index(mut self: Pin<&mut Self>) {
-        INDEX_GEN.fetch_add(1, Ordering::SeqCst);
+        self.index_gen.fetch_add(1, Ordering::SeqCst);
         let mut r = self.as_mut().rust_mut();
         r.index = None;
         r.indexing = false;
@@ -2023,15 +2040,15 @@ impl FolderModel {
             self.as_mut().reloaded();
             return;
         }
-        if RELOADING.swap(true, Ordering::SeqCst) {
-            RELOAD_AGAIN.store(true, Ordering::SeqCst);
+        if self.reloading.swap(true, Ordering::SeqCst) {
+            self.reload_again.store(true, Ordering::SeqCst);
             return;
         }
         let (dir, qt) = (self.dir.clone(), self.qt_thread());
         std::thread::spawn(move || {
             let listing = fs::list(Path::new(&dir));
             let _ = qt.queue(move |mut m| {
-                RELOADING.store(false, Ordering::SeqCst);
+                m.reloading.store(false, Ordering::SeqCst);
                 if m.dir == dir {
                     match listing {
                         Ok(all) => {
@@ -2051,7 +2068,7 @@ impl FolderModel {
                     }
                     m.as_mut().reloaded();
                 }
-                if RELOAD_AGAIN.swap(false, Ordering::SeqCst) {
+                if m.reload_again.swap(false, Ordering::SeqCst) {
                     m.live_reload();
                 }
             });
@@ -2560,12 +2577,24 @@ impl FolderModel {
     }
 
     fn push_undo(mut self: Pin<&mut Self>, u: Undo) {
-        let mut r = self.as_mut().rust_mut();
-        r.undo.push(u);
-        if r.undo.len() > 20 {
-            r.undo.remove(0);
+        {
+            let mut s = shared();
+            s.undo.push(u);
+            if s.undo.len() > 20 {
+                s.undo.remove(0);
+            }
         }
-        r.can_undo = true;
+        self.as_mut().rust_mut().can_undo = true;
+    }
+
+    // canUndo again from what the views share (another pane may have pushed or undone an operation); emits changed
+    // when it differs
+    pub fn sync_shared(mut self: Pin<&mut Self>) {
+        let undo = !shared().undo.is_empty();
+        if self.can_undo != undo {
+            self.as_mut().rust_mut().can_undo = undo;
+            self.as_mut().changed();
+        }
     }
 
     // After a synchronous operation: re-read the folder; returns the row carrying name, otherwise the closest to near
@@ -2584,10 +2613,12 @@ impl FolderModel {
     pub fn copy(mut self: Pin<&mut Self>, paths: &QString) {
         let list = paths_of(paths);
         clip_set(&list);
-        let mut r = self.as_mut().rust_mut();
-        r.can_paste = !list.is_empty();
-        r.clipboard = list;
-        r.clip_cut = false;
+        self.as_mut().rust_mut().can_paste = !list.is_empty();
+        {
+            let mut s = shared();
+            s.clipboard = list;
+            s.clip_cut = false;
+        }
         self.as_mut().changed();
     }
 
@@ -2596,11 +2627,11 @@ impl FolderModel {
             return self.fail(i18n::tr("Items in the Trash cannot be cut").into());
         }
         self.as_mut().copy(paths);
-        self.as_mut().rust_mut().clip_cut = true;
+        shared().clip_cut = true;
     }
 
     pub fn refresh_paste(mut self: Pin<&mut Self>) {
-        let has = clip_has_files() || !self.clipboard.is_empty();
+        let has = clip_has_files() || !shared().clipboard.is_empty();
         if self.can_paste != has {
             self.as_mut().rust_mut().can_paste = has;
             self.as_mut().changed();
@@ -2615,19 +2646,21 @@ impl FolderModel {
             return self.fail(i18n::tr("Nothing can be pasted into the Trash").into());
         }
         // The system clipboard first (copied here or in another application), otherwise the internal copy
-        let (items, cut) = match clip_get() {
-            Some((items, cut)) => {
-                let ours = items == self.clipboard;
-                (items, cut.unwrap_or(ours && self.clip_cut))
+        let (items, cut) = {
+            let s = shared();
+            match clip_get() {
+                Some((items, cut)) => {
+                    let ours = items == s.clipboard;
+                    (items, cut.unwrap_or(ours && s.clip_cut))
+                }
+                None => (s.clipboard.clone(), s.clip_cut),
             }
-            None => (self.clipboard.clone(), self.clip_cut),
         };
         let dir = self.dir.clone();
         let mode = if cut { Mode::Move } else { Mode::Copy };
         if cut {
-            let mut r = self.as_mut().rust_mut();
-            r.clipboard.clear();
-            r.can_paste = false;
+            shared().clipboard.clear();
+            self.as_mut().rust_mut().can_paste = false;
             clip_clear();
         }
         self.start_job(items, dir, mode);
@@ -3551,9 +3584,9 @@ impl FolderModel {
         let result = ops::empty_trash();
         {
             // Nothing left to undo in the trash
-            let mut r = self.as_mut().rust_mut();
-            r.undo.retain(|u| !matches!(u, Undo::Trash(_)));
-            r.can_undo = !r.undo.is_empty();
+            let mut s = shared();
+            s.undo.retain(|u| !matches!(u, Undo::Trash(_)));
+            self.as_mut().rust_mut().can_undo = !s.undo.is_empty();
         }
         self.as_mut().settle(None, 0);
         if let Err(e) = result {
@@ -3659,10 +3692,16 @@ impl FolderModel {
     }
 
     pub fn undo(mut self: Pin<&mut Self>) {
-        let Some(u) = self.as_mut().rust_mut().undo.pop() else {
+        let (u, more) = {
+            let mut s = shared();
+            (s.undo.pop(), !s.undo.is_empty())
+        };
+        let Some(u) = u else {
+            self.as_mut().rust_mut().can_undo = false;
+            self.as_mut().changed();
             return;
         };
-        self.as_mut().rust_mut().can_undo = !self.undo.is_empty();
+        self.as_mut().rust_mut().can_undo = more;
         self.as_mut().rust_mut().error = QString::default();
         let result = match u {
             Undo::Rename(old, new) => {
