@@ -94,6 +94,7 @@ release that gets heavier shows here:
 
 | Version | CPU at rest | PSS | Private | RSS | Notes |
 |---|---|---|---|---|---|
+| 1.32.0 | < 0.5 % | 78 MiB | 57 MiB | 135 MiB | 2026-12-08, split panes and pinned tabs (kit fili-ui 0.32.0), one pane; two panes at rest: 0 % |
 | 1.19.0 | 0 % | | | 140 MiB | 2026-11-26, the spare window (kit fili-ui 0.7.1); the portal process 23 MiB RSS; PSS not measured |
 | 1.11.0 | < 0.5 % | 100 MiB | 81 MiB | 194 MiB | |
 | 1.12.0 | < 0.5 % | 100 MiB | 81 MiB | 194 MiB | Quick Look is loaded when it first opens: +22 MiB PSS, +35 MiB RSS with a PDF shown |

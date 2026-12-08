@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.32.0
+
+- Split panes: a tab shows several folders side by side. Split Right (Ctrl+Shift+D), Split Down (Ctrl+Shift+E), Close
+  Pane, Zoom Pane (Ctrl+Shift+Return) and moving between panes (Ctrl+Alt+arrows) are in the View menu; each pane has its
+  own folder, view and preview. Drag a pane by its grip onto another pane, a tab or out of the window; drag the dividers
+  to resize. Files dragged from one pane to another are moved (Ctrl copies) and can be undone.
+- A folder opens in a new tab with Ctrl+click or a middle click in the sidebar, and with Ctrl+double-click or a middle
+  click in the list (Ctrl+click still adds to the selection).
+- Right-click a tab: Pin Tab, Close Tab, Close Other Tabs, Close Tabs to the Right. A pinned tab stays first, has no
+  close button, is spared by the two last ones and comes back in the next window opened without a folder.
+- In a narrow pane, the list drops its optional columns so the names stay readable; the path at the bottom keeps its
+  last folder in view.
+- fili-ui kit 0.32.0.
+
 ## 1.31.0
 
 - Search filters: `type:` (image, video, audio, text, doc, archive, folder or an extension), `size:` and `modified:`,
