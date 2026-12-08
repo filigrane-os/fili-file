@@ -1761,16 +1761,16 @@ ApplicationWindow {
                         win.openColumnsMenu(paneFiles.mapToItem(null, x, y), key);
                     }
                 }
-                // Column view: the pointer over the other columns shows the pane's tools too
-                HoverHandler {
-                    id: columnsHover
-                    enabled: paneFiles.columns
-                }
+            }
+            // The pointer anywhere over the pane (caption, columns, list) shows its tools: on its way up to them it crosses
+            // the caption, which is not the list
+            HoverHandler {
+                id: paneHover
             }
             // Split Right, Split Down and the grip that moves the pane, at its top right while the pointer is over it
             FiliPaneTools {
                 id: paneTools
-                visible: !win.picking && (dragging || (paneFiles.hovered || columnsHover.hovered || hovered) && win.paneDrag === null)
+                visible: !win.picking && (dragging || (paneHover.hovered || hovered) && win.paneDrag === null)
                 movable: fp.several || win.tabs.length > 1
                 anchors { top: parent.top; right: parent.right; topMargin: fp.several ? 0 : FiliTheme.space1; rightMargin: FiliTheme.space3 }
                 z: 60
