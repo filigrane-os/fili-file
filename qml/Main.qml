@@ -262,6 +262,8 @@ ApplicationWindow {
     function start() {
         nameInput.text = Fili.pickName();
         show(win.folder.go(Fili.startPath()));
+        if (!win.picking && Fili.startPlain())
+            win.restorePinned();
         win.files.focusList();
         if (Fili.startInfo())
             showInfo();
@@ -307,6 +309,9 @@ ApplicationWindow {
     // Ctrl+W closes the tab, and the window when there is only one left
     Action { id: aClose; text: Fili.tr("Close"); shortcut: "Ctrl+W"; onTriggered: win.closeCurrent() }
     Action { id: aNewTab; text: Fili.tr("New Tab"); shortcut: "Ctrl+T"; enabled: !win.picking; onTriggered: win.newTab() }
+    Action { id: aPinTab; text: Fili.tr("Pin Tab"); checkable: true; checked: win.tab !== null && win.tab.pinned; enabled: !win.picking; onTriggered: win.pinTab(win.tabIndex, !win.tab.pinned) }
+    Action { id: aCloseOtherTabs; text: Fili.tr("Close Other Tabs"); enabled: !win.picking && win.tabs.some(t => t !== win.tab && !t.pinned); onTriggered: win.closeOtherTabs(win.tabIndex) }
+    Action { id: aCloseTabsRight; text: Fili.tr("Close Tabs to the Right"); enabled: !win.picking && win.tabs.some((t, i) => i > win.tabIndex && !t.pinned); onTriggered: win.closeTabsRight(win.tabIndex) }
     Action { id: aDetachTab; text: Fili.tr("Move Tab to New Window"); enabled: !win.picking && win.tabs.length > 1; onTriggered: win.detachTab(win.tabIndex) }
     // Panes of the tab shown (beside one another, each on its own folder)
     readonly property bool panes: win.tab !== null && win.tab.leaves.length > 1
@@ -375,7 +380,7 @@ ApplicationWindow {
     // `fili-file ctl action NAME`: the fili-bar shows these commands in its menu (dotfiles/config/filigrane/appmenu/fili-file.json,
     // test tests/fili-shell/check-fili-file-menu.py: same names, same shortcuts). A greyed out command does nothing.
     readonly property var menuActions: ({
-        "new-folder": aNewFolder, "new-file": aNewFile, "open": aOpen, "info": aInfo, "quick-look": aQuickLook, "print": aPrint, "share": aShare, "nearby": aNearby, "trash": aTrash, "put-back": aPutBack, "empty-trash": aEmpty, "close": aClose, "new-tab": aNewTab, "detach-tab": aDetachTab, "next-tab": aNextTab, "prev-tab": aPrevTab, "split-right": aSplitRight, "split-down": aSplitDown, "close-pane": aClosePane, "zoom-pane": aZoomPane, "pane-left": aPaneLeft, "pane-right": aPaneRight, "pane-up": aPaneUp, "pane-down": aPaneDown, "about": aAbout,
+        "new-folder": aNewFolder, "new-file": aNewFile, "open": aOpen, "info": aInfo, "quick-look": aQuickLook, "print": aPrint, "share": aShare, "nearby": aNearby, "trash": aTrash, "put-back": aPutBack, "empty-trash": aEmpty, "close": aClose, "new-tab": aNewTab, "detach-tab": aDetachTab, "pin-tab": aPinTab, "close-other-tabs": aCloseOtherTabs, "close-tabs-right": aCloseTabsRight, "next-tab": aNextTab, "prev-tab": aPrevTab, "split-right": aSplitRight, "split-down": aSplitDown, "close-pane": aClosePane, "zoom-pane": aZoomPane, "pane-left": aPaneLeft, "pane-right": aPaneRight, "pane-up": aPaneUp, "pane-down": aPaneDown, "about": aAbout,
         "undo": aUndo, "cut": aCut, "copy": aCopy, "paste": aPaste, "duplicate": aDuplicate, "compress": aCompress, "extract": aExtract, "rename": aRename, "bulk-rename": aBulk,
         "select-all": aSelectAll, "invert-selection": aInvert, "select-matching": aMatch, "select-same-kind": aSameKind, "terminal": aTerminal, "view-list": aList, "view-icons": aGrid, "view-columns": aColumns, "toggle-hidden": aHidden, "toggle-preview": aPreview, "toggle-header": aHeader, "toggle-sidebar": aSidebar, "toggle-footer": aFooter, "debug": aDebug, "toggle-window-buttons": aWindowButtons, "window-actions": aWindowPanel, "copy-path": aCopyPath, "copy-name": aCopyName, "copy-stem": aCopyStem, "copy-parent": aCopyParent,
         "reload": aRefresh, "back": aBack, "forward": aForward, "up": aUp, "move-favorite-up": aFavUp, "move-favorite-down": aFavDown, "path": aPath, "connect-server": aConnect, "search": aSearch, "disk-usage": aDiskUsage
@@ -458,6 +463,11 @@ ApplicationWindow {
             return;
         const t = tabs.slice();
         const current = t[tabIndex];
+        // Pinned tabs stay first: one moves among them, the others after them
+        const n = t.filter(x => x.pinned).length;
+        to = t[from].pinned ? Math.min(to, n - 1) : Math.max(to, n);
+        if (to === from)
+            return;
         const moved = t.splice(from, 1)[0];
         t.splice(to, 0, moved);
         tabs = t;
@@ -483,6 +493,9 @@ ApplicationWindow {
             return;
         const t = tabs.slice();
         const gone = t.splice(i, 1)[0];
+        // Closing a pinned tab unpins it for the next windows too
+        if (gone.pinned)
+            storePin(gone.pinnedAt, "");
         const next = Math.min(i === tabIndex ? i : (i < tabIndex ? tabIndex - 1 : tabIndex), t.length - 1);
         tabs = t;
         tabIndex = -1;
@@ -498,6 +511,90 @@ ApplicationWindow {
         else
             quit();
     }
+    // Pinned tabs: first in the row, a pin and no close button, spared by Close Other Tabs and Close Tabs to the Right. A
+    // window opened without a folder reopens them: the state file pinned-tabs is shared by the windows, each one adds,
+    // moves or removes its own folders in it
+    function pinnedStore() {
+        const s = Fili.pinnedTabs();
+        return s === "" ? [] : s.split("\n");
+    }
+    function storePin(from, to) {
+        let l = pinnedStore();
+        const i = from ? l.indexOf(from) : -1;
+        if (to && to !== from && l.indexOf(to) >= 0)
+            l = l.filter(p => p !== from);
+        else if (i >= 0) {
+            if (to)
+                l[i] = to;
+            else
+                l.splice(i, 1);
+        } else if (to)
+            l.push(to);
+        Fili.setPinnedTabs(l.join("\n"));
+    }
+    function pinTab(i, on) {
+        const t = tabs[i];
+        if (!t || t.pinned === on || picking)
+            return;
+        const path = t.active.folder.shown;
+        t.pinned = on;
+        storePin(on ? "" : t.pinnedAt, on ? path : "");
+        t.pinnedAt = on ? path : "";
+        // To the end of the pinned tabs, or just after them
+        const n = tabs.filter(x => x.pinned).length;
+        moveTab(i, on ? n - 1 : n);
+    }
+    // The tabs that are not pinned, but tab i (others) or after it (right); a tab busy with a copy stays
+    function closeOtherTabs(i) {
+        closeTabsWhere(i, j => j !== i);
+    }
+    function closeTabsRight(i) {
+        closeTabsWhere(i, j => j > i);
+    }
+    function closeTabsWhere(i, which) {
+        const keep = tabs[i], current = tab;
+        if (!keep)
+            return;
+        for (let j = tabs.length - 1; j >= 0; j--)
+            if (which(j) && !tabs[j].pinned)
+                closeTab(j);
+        if (tabs.indexOf(current) < 0)
+            switchTab(tabs.indexOf(keep));
+    }
+    // Startup without a folder: the pinned tabs before the folder opened, or that one of them when it is pinned
+    function restorePinned() {
+        const list = pinnedStore();
+        if (list.length === 0)
+            return;
+        const plain = tabs[0], here = folder.shown;
+        const made = list.map(p => {
+            const t = makeTab(p);
+            t.pinned = true;
+            t.pinnedAt = p;
+            return t;
+        });
+        const at = list.indexOf(here);
+        tabs = at >= 0 ? made : made.concat([plain]);
+        tabIndex = -1;
+        selectTab(at >= 0 ? at : made.length);
+        if (at >= 0)
+            plain.destroy();
+    }
+    // The right click on a tab
+    function openTabMenu(i, x, y) {
+        const t = tabs[i];
+        if (!t || picking)
+            return;
+        menuTab = t;
+        menu.open(x, y, [
+            { id: "tab:pin", label: t.pinned ? Fili.tr("Unpin Tab") : Fili.tr("Pin Tab") },
+            { separator: true },
+            { id: "tab:close", label: Fili.tr("Close Tab"), enabled: tabs.length > 1 },
+            { id: "tab:others", label: Fili.tr("Close Other Tabs"), enabled: tabs.some(x => x !== t && !x.pinned) },
+            { id: "tab:right", label: Fili.tr("Close Tabs to the Right"), enabled: tabs.some((x, j) => j > i && !x.pinned) }
+        ]);
+    }
+    property var menuTab: null
     function closePane(v) {
         const t = v ? v.paneTab : null;
         if (!t || t.leaves.length < 2 || busyIn([v]))
@@ -936,6 +1033,7 @@ ApplicationWindow {
                 in_trash: win.folder.inTrash,
                 tab: tabIndex,
                 tabs: tabs.map(t => t.path),
+                pinned: win.tabs.map((t, i) => t.pinned ? i : -1).filter(i => i >= 0),
                 panes: tabs[tabIndex] ? tabs[tabIndex].panes : [],
                 pane: tabs[tabIndex] ? tabs[tabIndex].active : 0,
                 selection: Object.keys(win.files.selected),
@@ -1210,6 +1308,21 @@ ApplicationWindow {
         menu.open(x, y, list);
     }
     function menuAction(id) {
+        if (id.startsWith("tab:")) {
+            const i = tabs.indexOf(menuTab);
+            menuTab = null;
+            if (i < 0)
+                return;
+            if (id === "tab:pin")
+                pinTab(i, !tabs[i].pinned);
+            else if (id === "tab:close")
+                closeTab(i);
+            else if (id === "tab:others")
+                closeOtherTabs(i);
+            else if (id === "tab:right")
+                closeTabsRight(i);
+            return;
+        }
         const t = win.files.targetsText();
         if (id.startsWith("view:"))
             win.files.setViewMode(id.slice(5));
@@ -1482,11 +1595,12 @@ ApplicationWindow {
         anchors { top: toolbarLine.bottom; left: sideLine.right; right: previewLine.left }
         height: visible ? FiliTheme.tabBarHeight : 0
         visible: win.tabs.length > 1 && !win.picking
-        model: win.tabs.map((t, i) => ({ label: win.tabLabel(i) }))
+        model: win.tabs.map((t, i) => ({ label: win.tabLabel(i), icon: t.pinned ? "pin" : "", closable: !t.pinned }))
         currentIndex: win.tabIndex
         onTabClicked: i => win.switchTab(i)
         onCloseRequested: i => win.closeTab(i)
         onDetachRequested: i => win.detachTab(i)
+        onContextRequested: (i, x, y) => win.openTabMenu(i, x, y)
         onReordered: (from, to) => win.moveTab(from, to)
         // A tab let go over the panes of the tab shown joins it (its panes beside the one under the pointer)
         dropInto: (index, x, y) => win.tabDropInto(index, x, y)
@@ -1583,6 +1697,16 @@ ApplicationWindow {
             // The active pane says so with its caption (paneComponent); the others keep their colours
             dimmed: 1
             onAdopted: v => v.paneTab = split
+            // Pinned (pinTab): the folder it was pinned on, followed in the shared list when its pane goes elsewhere
+            property bool pinned: false
+            property string pinnedAt: ""
+            readonly property string where: active ? active.folder.shown : ""
+            onWhereChanged: {
+                if (pinned && where !== "" && where !== pinnedAt) {
+                    win.storePin(pinnedAt, where);
+                    pinnedAt = where;
+                }
+            }
             onUserFocused: v => win.paneFocused(v)
         }
     }

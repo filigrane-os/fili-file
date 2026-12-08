@@ -538,6 +538,13 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "isFavorite"]
         fn is_favorite(self: &Fili, path: &QString) -> bool;
+        // Pinned tabs, kept for the next windows: their folders, one per line (state file `pinned-tabs`)
+        #[qinvokable]
+        #[cxx_name = "pinnedTabs"]
+        fn pinned_tabs(self: &Fili) -> QString;
+        #[qinvokable]
+        #[cxx_name = "setPinnedTabs"]
+        fn set_pinned_tabs(self: &Fili, paths: &QString);
         #[qinvokable]
         #[cxx_name = "copyText"]
         fn copy_text(self: &Fili, text: &QString);
@@ -679,6 +686,10 @@ pub mod qobject {
         #[qinvokable]
         fn home(self: &Fili) -> QString;
         // Started with --info (FileManager1.ShowItemProperties): the information window opens at startup
+        // Started without a folder (launcher, New Window): the pinned tabs come back
+        #[qinvokable]
+        #[cxx_name = "startPlain"]
+        fn start_plain(self: &Fili) -> bool;
         #[qinvokable]
         #[cxx_name = "startInfo"]
         fn start_info(self: &Fili) -> bool;
@@ -4796,6 +4807,26 @@ impl Fili {
         !ops::trash_is_empty()
     }
 
+    pub fn pinned_tabs(&self) -> QString {
+        let text = std::fs::read_to_string(crate::state::file("pinned-tabs")).unwrap_or_default();
+        // A folder gone since (unmounted share, deleted) is not reopened
+        let paths: Vec<&str> = text.lines().map(str::trim).filter(|l| l.starts_with('/') && Path::new(l).is_dir()).collect();
+        QString::from(paths.join("\n").as_str())
+    }
+
+    pub fn set_pinned_tabs(&self, paths: &QString) {
+        let file = crate::state::file("pinned-tabs");
+        let text = paths.to_string();
+        if text.trim().is_empty() {
+            let _ = std::fs::remove_file(file);
+            return;
+        }
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(file, text + "\n");
+    }
+
     pub fn is_favorite(&self, path: &QString) -> bool {
         let p = path.to_string();
         default_favorites().iter().any(|(d, _)| *d == p) || bookmarks().iter().any(|(b, _)| *b == p)
@@ -5156,6 +5187,10 @@ impl Fili {
             &crate::spare::cwd().unwrap_or_else(home),
         );
         QString::from(&p.to_string_lossy().into_owned())
+    }
+
+    pub fn start_plain(&self) -> bool {
+        pick::positional(&crate::spare::args()).is_none() && pick::get().is_none()
     }
 
     pub fn home(&self) -> QString {

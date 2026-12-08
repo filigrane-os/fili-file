@@ -157,6 +157,18 @@
       "label": "Move Tab to New Window"
     },
     {
+      "name": "pin-tab",
+      "label": "Pin Tab"
+    },
+    {
+      "name": "close-other-tabs",
+      "label": "Close Other Tabs"
+    },
+    {
+      "name": "close-tabs-right",
+      "label": "Close Tabs to the Right"
+    },
+    {
       "name": "next-tab",
       "label": "Show Next Tab",
       "keys": "Ctrl+Tab"
