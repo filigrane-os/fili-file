@@ -4199,79 +4199,42 @@ impl cxx_qt::Initialize for Fili {
         // Follow the settings directory (~/.config/filigrane: fili-file.toml, theme.toml written by `fili-theme font|header`
         // or by hand): same thread model as below
         let qt = self.qt_thread();
-        std::thread::spawn(move || {
-            let file = crate::config::path();
-            let Some(dir) = file.parent() else { return };
-            let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else {
-                return;
-            };
-            let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-            if fd < 0
-                || unsafe {
-                    libc::inotify_add_watch(
-                        fd,
-                        c.as_ptr(),
-                        libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE,
-                    )
-                } < 0
-            {
-                return;
-            }
-            let mut buf = [0u8; 4096];
-            loop {
-                if unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } <= 0 {
-                    return;
-                }
-                let sent = qt.queue(move |mut f| {
-                    let rev = f.settings_rev.wrapping_add(1);
-                    f.as_mut().rust_mut().settings_rev = rev;
-                    f.as_mut().theme_changed();
-                });
-                if sent.is_err() {
-                    return;
-                }
-            }
-        });
+        if let Some(dir) = crate::config::path().parent() {
+            fili_ui::watch::watch_dir(
+                dir,
+                move || {
+                    qt.queue(move |mut f| {
+                        let rev = f.settings_rev.wrapping_add(1);
+                        f.as_mut().rust_mut().settings_rev = rev;
+                        f.as_mut().theme_changed();
+                    })
+                    .is_ok()
+                },
+                |why| crate::logs::push(crate::logs::ERROR, "watch", &why),
+            );
+        }
         // Follow the state directory (inotify, thread blocked on read: no wake-up while nothing changes)
         let qt = self.qt_thread();
-        std::thread::spawn(move || {
-            let file = theme_file();
-            let Some(dir) = file.parent() else { return };
+        let file = theme_file();
+        if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
-            let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else {
-                return;
-            };
-            let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-            if fd < 0
-                || unsafe {
-                    libc::inotify_add_watch(
-                        fd,
-                        c.as_ptr(),
-                        libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE,
-                    )
-                } < 0
-            {
-                return;
-            }
-            let mut buf = [0u8; 4096];
-            loop {
-                if unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } <= 0 {
-                    return;
-                }
-                let light = read_light();
-                let accent = read_accent();
-                let sent = qt.queue(move |mut f| {
-                    if f.light != light || f.accent.to_string() != accent {
-                        f.as_mut().rust_mut().light = light;
-                        f.as_mut().rust_mut().accent = QString::from(&accent);
-                        f.as_mut().theme_changed();
-                    }
-                });
-                if sent.is_err() {
-                    return;
-                }
-            }
-        });
+            fili_ui::watch::watch_dir(
+                dir,
+                move || {
+                    let light = read_light();
+                    let accent = read_accent();
+                    qt.queue(move |mut f| {
+                        if f.light != light || f.accent.to_string() != accent {
+                            f.as_mut().rust_mut().light = light;
+                            f.as_mut().rust_mut().accent = QString::from(&accent);
+                            f.as_mut().theme_changed();
+                        }
+                    })
+                    .is_ok()
+                },
+                |why| crate::logs::push(crate::logs::ERROR, "watch", &why),
+            );
+        }
     }
 }
 

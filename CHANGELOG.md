@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.32.1
+
+- When the system refuses a folder watcher (too many inotify instances or watches), the reason is written in the journal
+  (Debug Logs) instead of the folder silently ceasing to follow its changes. Needs fili-ui 0.35.0.
+
 ## 1.32.0
 
 - Split panes: a tab shows several folders side by side. Split Right (Ctrl+Shift+D), Split Down (Ctrl+Shift+E), Close

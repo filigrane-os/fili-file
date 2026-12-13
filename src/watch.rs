@@ -38,6 +38,13 @@ impl Watcher {
     pub fn new(on_change: impl Fn() + Send + 'static) -> Option<Watcher> {
         let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
         if fd < 0 {
+            // Without a word the folder would stop following its changes: say why in the journal
+            let why = fili_ui::watch::failure_message(
+                std::path::Path::new("the open folders"),
+                "inotify_init1",
+                &std::io::Error::last_os_error(),
+            );
+            crate::logs::push(crate::logs::ERROR, "watch", &why);
             return None;
         }
         std::thread::spawn(move || {
