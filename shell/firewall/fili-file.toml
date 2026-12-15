@@ -1,0 +1,3 @@
+allow = "lan"
+why = "Finds the file servers of your local network; their connections go through the system's file service."
+why_fr = "Trouve les serveurs de fichiers de votre réseau local ; leurs connexions passent par le service de fichiers du système."

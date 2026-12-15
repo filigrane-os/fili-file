@@ -73,7 +73,7 @@ uninstall:
 	rm -f $(DESTDIR)$(DATADIR)/dbus-1/services/org.freedesktop.impl.portal.desktop.filigrane.service
 	rm -f $(DESTDIR)$(DATADIR)/xdg-desktop-portal/portals/filigrane.portal
 	rm -rf $(DESTDIR)$(DATADIR)/licenses/fili-file
-	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-file.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-file.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-file.md
+	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-file.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-file.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-file.md $(DESTDIR)$(DATADIR)/filigrane/shell/firewall/fili-file.toml
 
 # Development. `make dev` builds without link-time optimisation (target/fast); `make run` starts that build with the QML read from the source folders (this one and ../fili-ui),
 # so after a change of a .qml file just run it again, no build. `make run ARGS=...`.
