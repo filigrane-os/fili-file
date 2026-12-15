@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.32.2
+
+- The tools of a pane are faded over the files, and opaque while the pointer is on them (fili-ui 0.41.0).
+
 ## 1.32.1
 
 - When the system refuses a folder watcher (too many inotify instances or watches), the reason is written in the journal
