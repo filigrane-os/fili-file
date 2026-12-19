@@ -94,7 +94,7 @@ ApplicationWindow {
     }
     Connections {
         target: win.files
-        function onSelectedChanged() {
+        function onUserSelected() {
             if (win.pickKind !== "save")
                 return;
             const sel = Object.keys(win.files.selected);
@@ -264,7 +264,12 @@ ApplicationWindow {
         show(win.folder.go(Fili.startPath()));
         if (!win.picking && Fili.startPlain())
             win.restorePinned();
-        win.files.focusList();
+        if (win.pickKind === "save") {
+            nameInput.forceActiveFocus();
+            nameInput.selectAll();
+        } else {
+            win.files.focusList();
+        }
         if (Fili.startInfo())
             showInfo();
     }
@@ -2022,10 +2027,6 @@ ApplicationWindow {
                 selectedTextColor: FiliTheme.text
                 onAccepted: win.pickAccept()
                 Keys.onEscapePressed: Fili.pickCancel()
-                Component.onCompleted: {
-                    if (win.pickKind === "save")
-                        forceActiveFocus();
-                }
             }
         }
         FiliButton {

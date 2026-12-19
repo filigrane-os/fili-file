@@ -38,6 +38,8 @@ Rectangle {
     }
     property bool windowActive: true
     signal openRow(int row)
+    // Unlike selectedChanged, this excludes automatic selection on load and refresh.
+    signal userSelected()
     // A folder opened in a new tab (middle click, Ctrl+double-click)
     signal openInTab(string path)
     signal goUp()
@@ -419,7 +421,13 @@ Rectangle {
         const ctrl = e.modifiers & Qt.ControlModifier, alt = e.modifiers & Qt.AltModifier, shift = e.modifiers & Qt.ShiftModifier;
         const count = active.count, cur = active.currentIndex;
         const rowsPerPage = Math.max(1, Math.floor(active.height / (tiles ? grid.cellHeight : FiliTheme.rowHeight)) - 1);
-        const move = row => shift ? view.extendTo(row) : view.select(Math.max(0, Math.min(row, count - 1)));
+        const move = row => {
+            if (shift)
+                view.extendTo(row);
+            else
+                view.select(Math.max(0, Math.min(row, count - 1)));
+            view.userSelected();
+        };
         if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || (e.key === Qt.Key_Down && (ctrl || alt)))
             view.openRow(cur);
         else if (e.key === Qt.Key_Backspace || (e.key === Qt.Key_Up && (ctrl || alt)))
@@ -454,7 +462,11 @@ Rectangle {
         else if (e.text.length === 1 && e.text >= " " && !ctrl && !alt) {
             view.typed += e.text;
             typedReset.restart();
-            view.select(view.folder.find(view.typed));
+            const row = view.folder.find(view.typed);
+            if (row >= 0) {
+                view.select(row);
+                view.userSelected();
+            }
         } else
             return;
         e.accepted = true;
@@ -838,12 +850,16 @@ Rectangle {
                         // Multiple selection: it shrinks on release if there was no drag
                         collapse = true;
                     }
+                    if (!collapse)
+                        view.userSelected();
                     view.prepareDrag(row.path);
                     view.active.forceActiveFocus();
                 }
                 onReleased: {
-                    if (collapse && !drag.active)
+                    if (collapse && !drag.active) {
                         view.pick(row.index);
+                        view.userSelected();
+                    }
                     collapse = false;
                 }
                 onDoubleClicked: e => {

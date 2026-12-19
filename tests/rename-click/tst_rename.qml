@@ -62,6 +62,23 @@ Item {
             files.select(1);
             verify(folder.held > 0, "row selected");
         }
+        SignalSpy { id: picked; target: files; signalName: "userSelected" }
+        function test_save_name_changes_only_for_user_selection() {
+            picked.clear();
+            files.select(0);
+            files.reloaded();
+            compare(picked.count, 0);
+            const first = rowItem(0);
+            mouseClick(first, first.width - 4, first.height / 2);
+            compare(picked.count, 1);
+            const next = rowItem(1);
+            mouseClick(next, next.width - 4, next.height / 2);
+            compare(picked.count, 2);
+            files.navigate(Qt.Key_Home, Qt.NoModifier);
+            compare(picked.count, 3);
+            files.reloaded();
+            compare(picked.count, 3);
+        }
         function test_click_on_the_renamed_row() {
             renameThenClick(0);
             compare(Object.keys(files.selected).join(","), "/d/z");
