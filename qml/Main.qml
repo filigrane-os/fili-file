@@ -94,12 +94,11 @@ ApplicationWindow {
     }
     Connections {
         target: win.files
-        function onSelectedChanged() {
-            if (win.pickKind !== "save")
-                return;
-            const sel = Object.keys(win.files.selected);
-            if (sel.length === 1 && !win.folder.pathIsDir(sel[0]))
-                nameInput.text = sel[0].split("/").pop();
+        // Save picker: only a file the user chose fills the name (like macOS); a selection made by the program (landing
+        // in a folder, coming back from a subfolder) keeps the name proposed by the application or typed by the user
+        function onChosen(path) {
+            if (win.pickKind === "save" && !win.folder.pathIsDir(path))
+                nameInput.text = path.split("/").pop();
         }
     }
 
@@ -1037,6 +1036,7 @@ ApplicationWindow {
                 panes: tabs[tabIndex] ? tabs[tabIndex].panes : [],
                 pane: tabs[tabIndex] ? tabs[tabIndex].active : 0,
                 selection: Object.keys(win.files.selected),
+                pick_name: picking && pickKind === "save" ? nameInput.text : null,
                 view: win.files.tiles ? "icons" : win.files.viewMode === "columns" ? "columns" : "list",
                 hidden_shown: win.folder.showHidden,
                 filter: win.folder.filter,
@@ -1828,6 +1828,8 @@ ApplicationWindow {
                     onPicked: (p, d) => {
                         fp.activate();
                         fp.showRow(paneModel.go(p));
+                        if (!d)
+                            paneFiles.chosen(p);
                     }
                 }
                 Rectangle {
@@ -1866,6 +1868,9 @@ ApplicationWindow {
                         onPicked: (p, d) => {
                             fp.activate();
                             fp.showRow(paneModel.go(p));
+                            // A file clicked in the column: chosen by the user (fills the name of the save picker)
+                            if (!d)
+                                paneFiles.chosen(p);
                         }
                     }
                 }

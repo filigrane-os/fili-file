@@ -4241,8 +4241,9 @@ impl cxx_qt::Initialize for Fili {
 impl Fili {
     // Commands of the assistant and network discovery: started with the window (at once, or when a spare is claimed)
     fn start_services(self: Pin<&mut Self>) {
-        // Commands of the assistant (not in the file chooser)
-        if pick::get().is_none() {
+        // Commands of the assistant (not in the file chooser; FILI_PICKER_CTL=1 serves them there too, for the
+        // headless tests of the picker)
+        if pick::get().is_none() || std::env::var_os("FILI_PICKER_CTL").is_some_and(|v| v == "1") {
             let cmd = self.qt_thread();
             crate::context::serve(move |id, verb, arg, body| {
                 let _ = cmd.queue(move |mut f| {
