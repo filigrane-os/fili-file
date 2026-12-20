@@ -2035,7 +2035,7 @@ ApplicationWindow {
         id: iconPicker
         // "" (Default Icon): back to the folder's own icon
         onPicked: name => Fili.setFolderIcon(target, name)
-        onClosed: win.forceActiveFocus()
+        onClosed: win.files.focusList()
     }
     FiliWindowPanel {
         id: windowPanel
