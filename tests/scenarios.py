@@ -18,10 +18,11 @@ SOCK_DIR = T / "run" / "fili" / "context"
 
 
 class App:
-    def __init__(self, env=None, name="app"):
-        """`env` overrides variables of the environment (a second instance with another PATH, for example)."""
+    def __init__(self, env=None, name="app", args=()):
+        """`env` overrides variables of the environment (a second instance with another PATH, for example); `args` come
+        before the folder (`--pick save ...` for the file picker)."""
         self.log = open(T / f"{name}.log", "w")
-        self.proc = subprocess.Popen([BIN, str(DATA)], stdout=self.log, stderr=self.log, start_new_session=True, env={**os.environ, **(env or {})})
+        self.proc = subprocess.Popen([BIN, *args, str(DATA)], stdout=self.log, stderr=self.log, start_new_session=True, env={**os.environ, **(env or {})})
         self.pid = self.proc.pid
         if name == "app":
             (T / "pid").write_text(str(self.pid))
@@ -657,6 +658,29 @@ def _():
     finally:
         bare.proc.terminate()
         bare.proc.wait(timeout=10)
+
+
+@test("save picker: navigating keeps the proposed name (a selection made by the program never overwrites it)")
+def _():
+    d = make("save-name", {"a.txt": "x", "b.txt": "y", "sub/": "", "sub/c.txt": "z"})
+    out = T / "save-name.out"
+    picker = App(env={"FILI_PICKER_CTL": "1"}, name="picker", args=("--pick", "save", "--name", "Report.pdf", "--out", str(out)))
+    try:
+        eq(picker.state()["pick_name"], "Report.pdf", "name proposed by the application")
+        picker.ok("goto", str(d))
+        picker.wait(lambda: picker.state()["location"] == str(d), what="folder shown")
+        eq(picker.state()["pick_name"], "Report.pdf", "after landing in a folder of files")
+        picker.ok("goto", str(d / "sub"))
+        picker.ok("action", "up")
+        eq(picker.state()["pick_name"], "Report.pdf", "after coming back from a subfolder")
+        picker.ok("goto", str(d / "b.txt"))
+        eq(picker.state()["selection"], [str(d / "b.txt")], "file revealed")
+        eq(picker.state()["pick_name"], "Report.pdf", "after a file selected by the program")
+        picker.ok("select", stdin=f"{d}/a.txt\n")
+        eq(picker.state()["pick_name"], "Report.pdf", "after a selection through ctl")
+    finally:
+        picker.proc.terminate()
+        picker.proc.wait(timeout=10)
 
 
 @test("menu bar: file commands greyed out without a selection, enabled again with one (published context)")

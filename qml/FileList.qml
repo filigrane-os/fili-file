@@ -38,6 +38,10 @@ Rectangle {
     }
     property bool windowActive: true
     signal openRow(int row)
+    // The user chose this item (click, arrow keys, typing its name): unlike selectedChanged, never sent for a selection
+    // made by the program (landing in a folder, coming back from a subfolder, reload). The save picker fills its name
+    // field from it, so navigating never overwrites the name proposed by the application or typed by the user
+    signal chosen(string path)
     // A folder opened in a new tab (middle click, Ctrl+double-click)
     signal openInTab(string path)
     signal goUp()
@@ -182,6 +186,12 @@ Rectangle {
         if (active.currentIndex >= 0)
             active.positionViewAtIndex(active.currentIndex, ListView.Contain);
         pick(active.currentIndex);
+    }
+    // select() on behalf of the user (keyboard): also tells which item was chosen
+    function choose(row) {
+        select(row);
+        if (row >= 0 && active.currentIndex >= 0)
+            chosen(folder.pathAt(active.currentIndex));
     }
     function extendTo(row) {
         if (active.count === 0)
@@ -419,7 +429,7 @@ Rectangle {
         const ctrl = e.modifiers & Qt.ControlModifier, alt = e.modifiers & Qt.AltModifier, shift = e.modifiers & Qt.ShiftModifier;
         const count = active.count, cur = active.currentIndex;
         const rowsPerPage = Math.max(1, Math.floor(active.height / (tiles ? grid.cellHeight : FiliTheme.rowHeight)) - 1);
-        const move = row => shift ? view.extendTo(row) : view.select(Math.max(0, Math.min(row, count - 1)));
+        const move = row => shift ? view.extendTo(row) : view.choose(Math.max(0, Math.min(row, count - 1)));
         if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || (e.key === Qt.Key_Down && (ctrl || alt)))
             view.openRow(cur);
         else if (e.key === Qt.Key_Backspace || (e.key === Qt.Key_Up && (ctrl || alt)))
@@ -454,7 +464,7 @@ Rectangle {
         else if (e.text.length === 1 && e.text >= " " && !ctrl && !alt) {
             view.typed += e.text;
             typedReset.restart();
-            view.select(view.folder.find(view.typed));
+            view.choose(view.folder.find(view.typed));
         } else
             return;
         e.accepted = true;
@@ -833,10 +843,12 @@ Rectangle {
                     } else if (!row.sel) {
                         view.active.currentIndex = row.index;
                         view.pick(row.index);
+                        view.chosen(row.path);
                     } else {
                         view.active.currentIndex = row.index;
                         // Multiple selection: it shrinks on release if there was no drag
                         collapse = true;
+                        view.chosen(row.path);
                     }
                     view.prepareDrag(row.path);
                     view.active.forceActiveFocus();
