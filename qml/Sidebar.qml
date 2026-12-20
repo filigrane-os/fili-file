@@ -200,6 +200,8 @@ FiliSidebar {
                     readonly property int at: modelData.i
                     label: place.name
                     iconSource: selected ? place.monoBright : place.mono
+                    // A FiliIcon chosen by the user (Change Icon…) takes the place of the theme icon
+                    iconName: place.kit || ""
                     selected: place.path !== "" && place.path === side.current
                     // A share of a server sits under the server's row, indented
                     indent: place.indent ? 14 : 0

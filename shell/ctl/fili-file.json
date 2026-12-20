@@ -47,8 +47,8 @@
     },
     {
       "verb": "tab",
-      "args": "new [PATH] | close [N] | switch N | move FROM TO | detach [N]",
-      "summary": "Open, close, switch, move or detach a tab",
+      "args": "new [PATH] | close [N] | switch N | move FROM TO | detach [N] | pin [N] | unpin [N] | icon N NAME|-|?",
+      "summary": "Open, close, switch, move, detach or pin a tab, or change the icon of its folder",
       "reads": false
     },
     {
