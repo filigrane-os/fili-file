@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.33.0
+
+- Pinned tabs are compact: only the icon of their folder, the name in the tooltip, so the text can no longer overflow.
+- Change Icon… on a favorite or a pinned tab opens the kit's icon picker (every icon of the kit, a search field, a grid);
+  the choice is kept per folder and shows in the tab and in the sidebar. ctl: `tab pin|unpin`, `tab icon`.
+- Save picker: navigating between folders keeps the proposed name; only a file chosen by the user fills it.
+- fili-ui 0.42.0.
+
 ## 1.32.2
 
 - The tools of a pane are faded over the files, and opaque while the pointer is on them (fili-ui 0.41.0).
