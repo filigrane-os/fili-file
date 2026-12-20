@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.33.1
+
+- Closing the icon picker gives the focus back to the file list (it logged a QML error and left the focus nowhere).
+
 ## 1.33.0
 
 - Pinned tabs are compact: only the icon of their folder, the name in the tooltip, so the text can no longer overflow.
