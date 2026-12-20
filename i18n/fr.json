@@ -338,16 +338,6 @@
  "Fold Sidebar to Icons": "Réduire la barre latérale en icônes",
  "Eject": "Éjecter",
  "Forget": "Oublier",
- "Change Icon": "Changer l’icône",
- "Home": "Dossier personnel",
- "Desktop": "Bureau",
- "Downloads": "Téléchargements",
- "Music": "Musique",
- "Shared": "Partagé",
- "Templates": "Modèles",
- "Remote": "Distant",
- "Cloud": "Nuage",
- "Bookmark": "Signet",
  "Search, type:pdf…": "Chercher, type:pdf…",
  "Only Folders": "Seulement les dossiers",
  "Only Images": "Seulement les images",
@@ -373,5 +363,10 @@
  "Focus Pane Above": "Volet du haut",
  "Focus Pane Below": "Volet du bas",
  "Move Pane": "Déplacer le volet",
- "New Window": "Nouvelle fenêtre"
+ "New Window": "Nouvelle fenêtre",
+ "%1 icons": "%1 icônes",
+ "Change Icon…": "Changer l’icône…",
+ "Default Icon": "Icône d’origine",
+ "No icon matches": "Aucune icône ne correspond",
+ "Search icons…": "Rechercher une icône…"
 }

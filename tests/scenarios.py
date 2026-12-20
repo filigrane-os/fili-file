@@ -290,6 +290,39 @@ def _():
     app.ok("tab", "close", "1")
 
 
+@test("tabs: a pinned tab is only the icon of its folder, chosen from every icon of the kit")
+def _():
+    d = make("pins", {"music/": "", "plain/": ""})
+    app.ok("goto", str(d / "plain"))
+    app.ok("tab", "new", str(d / "music"))
+    s = app.state()
+    eq([t["compact"] for t in s["tab_bar"]], [False, False], "no tab is compact before a pin")
+    app.ok("tab", "pin", "1")
+    s = app.state()
+    eq((s["pinned"], s["tabs"][0]), ([0], str(d / "music")), "the pinned tab comes first")
+    eq(s["tab_bar"][0], {"label": "music", "icon": "folder", "compact": True}, "icon only, the name kept for the tooltip")
+    eq(s["tab_bar"][1]["compact"], False)
+    # Any icon of the kit, kept for the folder (the same file as the icons of the favorites)
+    app.ok("tab", "icon", "0", "headphones")
+    eq(app.state()["tab_bar"][0]["icon"], "headphones")
+    icons = T / "home" / ".local" / "state" / "filigrane" / "fili-file" / "favorite-icons"
+    eq(icons.exists() and f"{d / 'music'}\theadphones" in icons.read_text(), True, f"the choice is saved per folder in {icons}")
+    app.fails("tab", "icon", "0", "no-such-icon", containing="no such icon")
+    # The picker lists every icon of the kit, not a short list
+    app.ok("tab", "icon", "0", "?")
+    s = app.state()
+    eq(s["dialog"], "icons")
+    eq(s["icon_picker"]["target"], str(d / "music"))
+    eq(s["icon_picker"]["icons"] > 150 and s["icon_picker"]["shown"] == s["icon_picker"]["icons"], True, f"every icon shown: {s['icon_picker']}")
+    app.ok("dialog", "cancel")
+    eq(app.state()["dialog"], "")
+    app.ok("tab", "icon", "0", "-")
+    eq(app.state()["tab_bar"][0]["icon"], "folder", "back to the folder's own icon")
+    app.ok("tab", "unpin", "0")
+    eq(app.state()["tab_bar"][0]["compact"], False)
+    app.ok("tab", "close", "1")
+
+
 @test("tabs: detaching a tab opens it in a new window, on its folder")
 def _():
     import signal

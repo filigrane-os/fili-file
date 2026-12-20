@@ -586,8 +586,11 @@ ApplicationWindow {
         if (!t || picking)
             return;
         menuTab = t;
+        menuAt = Qt.point(x, y);
         menu.open(x, y, [
             { id: "tab:pin", label: t.pinned ? Fili.tr("Unpin Tab") : Fili.tr("Pin Tab") },
+            // A pinned tab is only its icon: the folder's icon, the user's choice
+            { id: "tab:icon", label: Fili.tr("Change Icon…"), enabled: t.pinned && tabPath(i) !== "" },
             { separator: true },
             { id: "tab:close", label: Fili.tr("Close Tab"), enabled: tabs.length > 1 },
             { id: "tab:others", label: Fili.tr("Close Other Tabs"), enabled: tabs.some(x => x !== t && !x.pinned) },
@@ -595,6 +598,13 @@ ApplicationWindow {
         ]);
     }
     property var menuTab: null
+    // Where the last tab or place menu opened: the icon picker opens there
+    property point menuAt: Qt.point(0, 0)
+    // The icon of a folder (a favorite, a pinned tab): every icon of the kit, searched in a grid
+    function openIconPicker(path, x, y) {
+        iconPicker.target = path;
+        iconPicker.open(x, y, Fili.chosenFolderIcon(path));
+    }
     function closePane(v) {
         const t = v ? v.paneTab : null;
         if (!t || t.leaves.length < 2 || busyIn([v]))
@@ -966,8 +976,28 @@ ApplicationWindow {
                 return { ok: false, error: "no such tab: " + (parts[1] || "") + " (0.." + (tabs.length - 1) + ")" };
             switchTab(n);
             return { ok: true };
+        case "pin":
+        case "unpin": {
+            const i = parts.length > 1 ? n : tabIndex;
+            if (i < 0 || i >= tabs.length)
+                return { ok: false, error: "no such tab: " + (parts[1] || "") + " (0.." + (tabs.length - 1) + ")" };
+            pinTab(i, parts[0] === "pin");
+            return { ok: true };
         }
-        return { ok: false, error: "usage: tab new [PATH] | close [N] | switch N | move FROM TO | detach [N]" };
+        case "icon": {
+            // tab icon N NAME (a FiliIcon) | tab icon N - (back to the folder's own) | tab icon N ? (opens the picker)
+            if (n < 0 || n >= tabs.length || parts.length < 3)
+                return { ok: false, error: "usage: tab icon N NAME|-|?" };
+            if (parts[2] === "?")
+                openIconPicker(tabPath(n), tabBar.x, tabBar.y + tabBar.height);
+            else if (parts[2] !== "-" && iconPicker.names.indexOf(parts[2]) < 0)
+                return { ok: false, error: "no such icon: " + parts[2] };
+            else
+                Fili.setFolderIcon(tabPath(n), parts[2] === "-" ? "" : parts[2]);
+            return { ok: true };
+        }
+        }
+        return { ok: false, error: "usage: tab new [PATH] | close [N] | switch N | move FROM TO | detach [N] | pin [N] | unpin [N] | icon N NAME|-|?" };
     }
     // Answers the open dialog (ctl dialog accept|cancel; for a name conflict also replace|skip|both): accept = the
     // default button, cancel = Esc. The input fields (rename, path) and the context menu cannot be driven from here.
@@ -999,6 +1029,13 @@ ApplicationWindow {
         case "openwith":
             accept ? openWithBox.apply() : (openWithBox.visible = false);
             return { ok: true };
+        case "icons":
+            // accept takes the icon highlighted, as Return
+            if (accept && iconPicker.highlighted >= 0 && iconPicker.highlighted < iconPicker.shown.length)
+                iconPicker.take(iconPicker.shown[iconPicker.highlighted]);
+            else
+                iconPicker.close();
+            return { ok: true };
         case "info":
         case "about":
         case "password":
@@ -1015,7 +1052,7 @@ ApplicationWindow {
     }
     // Open dialog, otherwise ""
     function dialogName() {
-        const open = { menu: menu.visible, confirm: confirm.visible, info: infoCard.visible, match: matchBox.visible, bulk: bulkBox.visible, conflict: conflictBox.visible, compress: compressBox.visible, openwith: openWithBox.visible, password: passwordBox.visible, share: shareBox.visible, connect: connectBox.visible, about: aboutCard.visible };
+        const open = { menu: menu.visible, confirm: confirm.visible, info: infoCard.visible, match: matchBox.visible, bulk: bulkBox.visible, conflict: conflictBox.visible, compress: compressBox.visible, openwith: openWithBox.visible, password: passwordBox.visible, share: shareBox.visible, connect: connectBox.visible, about: aboutCard.visible, icons: iconPicker.visible };
         for (const k in open)
             if (open[k])
                 return k;
@@ -1034,6 +1071,9 @@ ApplicationWindow {
                 tab: tabIndex,
                 tabs: tabs.map(t => t.path),
                 pinned: win.tabs.map((t, i) => t.pinned ? i : -1).filter(i => i >= 0),
+                // What the tab row shows: a pinned tab is compact, its icon only
+                tab_bar: tabBar.model.map(m => ({ label: m.label, icon: m.icon || "", compact: !!m.compact })),
+                icon_picker: iconPicker.visible ? { target: iconPicker.target, icons: iconPicker.names.length, shown: iconPicker.shown.length } : null,
                 panes: tabs[tabIndex] ? tabs[tabIndex].panes : [],
                 pane: tabs[tabIndex] ? tabs[tabIndex].active : 0,
                 selection: Object.keys(win.files.selected),
@@ -1291,6 +1331,7 @@ ApplicationWindow {
     property string menuPath: ""
     function openPathMenu(path, x, y, crumb, removable, frequent) {
         menuPath = path;
+        menuAt = Qt.point(x, y);
         const list = [{ id: "gopath", label: Fili.tr("Open") }, { separator: true }];
         if (removable)
             list.push({ id: "remfav", label: Fili.tr("Remove from Favorites") });
@@ -1300,7 +1341,7 @@ ApplicationWindow {
             list.push({ id: "addfav", label: Fili.tr("Add to Favorites") });
         // A favorite takes the icon the user likes
         if (!crumb && Fili.isFavorite(path))
-            list.push({ id: "favicon", label: Fili.tr("Change Icon"), children: JSON.parse(Fili.favoriteIcons()).map(i => ({ id: "favicon:" + i.id, label: i.label })) });
+            list.push({ id: "favicon", label: Fili.tr("Change Icon…") });
         list.push({ id: "copypath", label: Fili.tr("Copy Full Path") });
         // The "Trash" place of the sidebar: empty it without entering it
         if (path === Fili.trashPath() && !crumb)
@@ -1315,6 +1356,8 @@ ApplicationWindow {
                 return;
             if (id === "tab:pin")
                 pinTab(i, !tabs[i].pinned);
+            else if (id === "tab:icon")
+                openIconPicker(tabPath(i), menuAt.x, menuAt.y);
             else if (id === "tab:close")
                 closeTab(i);
             else if (id === "tab:others")
@@ -1352,8 +1395,8 @@ ApplicationWindow {
             Fili.addFavorite(menuPath);
         else if (id === "remfav")
             Fili.removeFavorite(menuPath);
-        else if (id.startsWith("favicon:"))
-            Fili.setFavoriteIcon(menuPath, id.slice(8));
+        else if (id === "favicon")
+            win.openIconPicker(menuPath, menuAt.x, menuAt.y);
         else if (id === "remfreq")
             Fili.forgetVisit(menuPath);
         else if (id === "open")
@@ -1595,7 +1638,8 @@ ApplicationWindow {
         anchors { top: toolbarLine.bottom; left: sideLine.right; right: previewLine.left }
         height: visible ? FiliTheme.tabBarHeight : 0
         visible: win.tabs.length > 1 && !win.picking
-        model: win.tabs.map((t, i) => ({ label: win.tabLabel(i), icon: t.pinned ? "pin" : "", closable: !t.pinned }))
+        // A pinned tab is only the icon of its folder (the one chosen for it, or its own), its name in the tooltip
+        model: win.tabs.map((t, i) => t.pinned ? { label: win.tabLabel(i), icon: win.names >= 0 ? Fili.folderIcon(win.tabPath(i)) : "", closable: false, compact: true } : { label: win.tabLabel(i), closable: true })
         currentIndex: win.tabIndex
         onTabClicked: i => win.switchTab(i)
         onCloseRequested: i => win.closeTab(i)
@@ -1982,6 +2026,12 @@ ApplicationWindow {
     }
     // The label under a button or a rail entry (the kit calls win.showTip / hideTip)
     FiliTooltip { id: tooltip }
+    FiliIconPicker {
+        id: iconPicker
+        // "" (Default Icon): back to the folder's own icon
+        onPicked: name => Fili.setFolderIcon(target, name)
+        onClosed: win.forceActiveFocus()
+    }
     FiliWindowPanel {
         id: windowPanel
         anchorRight: width - (toolbar.height - closeButton.height) / 2

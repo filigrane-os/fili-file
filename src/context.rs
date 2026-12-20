@@ -219,7 +219,7 @@ fn raise(pid: &str) {
 }
 
 const USAGE: &str = "usage: fili-file ctl [--pid PID] goto PATH | reveal PATH | show TITLE < paths | action NAME [ARG] | state | actions | \
-select [--add | --none | --pattern GLOB] < paths | tab new [PATH] | tab close [N] | tab switch N | tab move FROM TO | tab detach [N] | view list|icons|columns | hidden on|off | \
+select [--add | --none | --pattern GLOB] < paths | tab new [PATH] | tab close [N] | tab switch N | tab move FROM TO | tab detach [N] | tab pin|unpin [N] | tab icon N NAME|-|? | view list|icons|columns | hidden on|off | \
 preview on|off | sort COLUMN [asc|desc] | dialog accept|cancel|replace|skip|both | width column NAME PX|reset | width preview PX|reset";
 
 // Splits the --pid option from the rest of the arguments
@@ -302,7 +302,14 @@ fn parse(args: &[String]) -> Result<Request, String> {
             [c, n] if (c == "close" || c == "switch") && n.parse::<u32>().is_ok() => {
                 req(format!("{c}\t{n}"), false, false)
             }
-            [c] if c == "detach" => req("detach".into(), false, false),
+            [c] if c == "detach" || c == "pin" || c == "unpin" => req(c.clone(), false, false),
+            [c, n] if (c == "pin" || c == "unpin") && n.parse::<u32>().is_ok() => {
+                req(format!("{c}\t{n}"), false, false)
+            }
+            // tab icon N NAME (a FiliIcon of the kit) | - (the folder's own icon) | ? (opens the icon picker)
+            [c, n, icon] if c == "icon" && n.parse::<u32>().is_ok() && !icon.is_empty() => {
+                req(format!("icon\t{n}\t{icon}"), false, false)
+            }
             [c, n] if c == "detach" && n.parse::<u32>().is_ok() => {
                 req(format!("detach\t{n}"), false, false)
             }
@@ -554,6 +561,12 @@ mod tests {
             t("tab", "detach\t1", false, false)
         );
         assert_eq!(ok(&["tab", "close"]), t("tab", "close", false, false));
+        assert_eq!(ok(&["tab", "pin", "1"]), t("tab", "pin\t1", false, false));
+        assert_eq!(ok(&["tab", "unpin"]), t("tab", "unpin", false, false));
+        assert_eq!(
+            ok(&["tab", "icon", "0", "headphones"]),
+            t("tab", "icon\t0\theadphones", false, false)
+        );
         assert_eq!(ok(&["view", "icons"]), t("view", "icons", false, false));
         assert_eq!(
             ok(&["dialog", "replace"]),

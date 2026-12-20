@@ -129,8 +129,9 @@ Accents, in dark and light:
 
 **Views and navigation**
 - List, icon and column views; sort options, hidden files; live updates of the folder shown (inotify).
-- Tabs: reorder, detach, pin, close others or to the right, Ctrl+click or middle click opens in a new tab, files dropped on a
-  tab.
+- Tabs: reorder, detach, pin (a pinned tab is only the icon of its folder, its name in the tooltip), close others or to the
+  right, Ctrl+click or middle click opens in a new tab, files dropped on a tab.
+- Change Icon… on a favorite or a pinned tab: any icon of the fili-ui kit, searched in a grid; the same icon in both places.
 - Split panes (Ctrl+Shift+D / E), zoom (Ctrl+Shift+Return), move between them (Ctrl+Alt+arrows), drag grips and dividers; a
   drag between panes moves (Ctrl copies).
 - Path bar with suggestions and frequent folders.

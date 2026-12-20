@@ -516,13 +516,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "removeFavorite"]
         fn remove_favorite(self: Pin<&mut Fili>, path: &QString);
-        // Icons a favorite can take: JSON [{"id","label"}]; setFavoriteIcon("" = back to its own icon) keeps the choice
+        // The icon the user chose for a folder (a favorite, a pinned tab): any FiliIcon of the kit, picked in FiliIconPicker;
+        // setFolderIcon("" = back to its own icon) keeps the choice. folderIcon: the FiliIcon a folder shows (chosen or its own)
         #[qinvokable]
-        #[cxx_name = "favoriteIcons"]
-        fn favorite_icons(self: &Fili) -> QString;
+        #[cxx_name = "setFolderIcon"]
+        fn set_folder_icon(self: Pin<&mut Fili>, path: &QString, icon: &QString);
         #[qinvokable]
-        #[cxx_name = "setFavoriteIcon"]
-        fn set_favorite_icon(self: Pin<&mut Fili>, path: &QString, icon: &QString);
+        #[cxx_name = "folderIcon"]
+        fn folder_icon(self: &Fili, path: &QString) -> QString;
+        // The icon chosen for a folder, "" when none (the picker marks it)
+        #[qinvokable]
+        #[cxx_name = "chosenFolderIcon"]
+        fn chosen_folder_icon(self: &Fili, path: &QString) -> QString;
         // Moves a favorite one step up (-1) or down (1) inside the Favorites section; true when it moved
         #[qinvokable]
         #[cxx_name = "moveFavorite"]
@@ -881,7 +886,7 @@ fn favorites_order_file() -> PathBuf {
     crate::state::file("favorites")
 }
 
-// Icons a favorite can take (icon names): the names the sidebar glyphs know
+// Icons a favorite could take before any FiliIcon could be chosen (icon theme names): a choice saved then still shows
 const FAVORITE_ICONS: [&str; 14] = [
     "folder",
     "user-home",
@@ -902,6 +907,59 @@ const FAVORITE_ICONS: [&str; 14] = [
 // The icon the user chose for a favorite (path, then icon name per line, tab-separated)
 fn favorite_icon_file() -> PathBuf {
     crate::state::file("favorite-icons")
+}
+
+// The FiliIcon (kit line icon) closest to an icon theme name of a place: a folder without a chosen icon shows it in a tab
+fn kit_icon_of(theme: &str) -> &'static str {
+    match theme {
+        "user-home" => "user",
+        "user-desktop" => "monitor",
+        "folder-documents" => "file-text",
+        "folder-download" => "download",
+        "folder-pictures" => "image",
+        "folder-music" => "headphones",
+        "folder-videos" => "video",
+        "folder-publicshare" => "share",
+        "folder-templates" => "file-plus",
+        "folder-remote" | "network-server" => "server",
+        "folder-cloud" => "globe",
+        "user-bookmarks" => "star",
+        "network-workgroup" => "network",
+        "user-trash" | "user-trash-full" => "trash",
+        "folder-applications" => "grid",
+        "computer" => "monitor",
+        "drive-harddisk" | "drive-removable-media" => "hard-drive",
+        _ => "folder",
+    }
+}
+
+// A name that can be a FiliIcon ("folder-plus"): the kit checks it exists, a wrong one shows nothing and falls back
+fn is_icon_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 40
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+// The FiliIcon chosen for `path` in `choices`: a kit name as it is, an older theme name as its kit icon
+fn chosen_kit_icon(path: &str, choices: &[(String, String)]) -> Option<String> {
+    let (_, icon) = choices.iter().find(|(p, _)| p == path)?;
+    if FAVORITE_ICONS.contains(&icon.as_str()) {
+        Some(kit_icon_of(icon).to_string())
+    } else if is_icon_name(icon) {
+        Some(icon.clone())
+    } else {
+        None
+    }
+}
+
+// The FiliIcon chosen for a sidebar row, "" when none or an older theme name (that one is drawn from the theme)
+fn sidebar_kit_icon(path: &str, choices: &[(String, String)]) -> String {
+    match choices.iter().find(|(p, _)| p == path) {
+        Some((_, i)) if !FAVORITE_ICONS.contains(&i.as_str()) && is_icon_name(i) => i.clone(),
+        _ => String::new(),
+    }
 }
 
 fn favorite_icon_choices() -> Vec<(String, String)> {
@@ -4678,39 +4736,16 @@ impl Fili {
         }
     }
 
-    pub fn favorite_icons(&self) -> QString {
-        // Labels in the order of FAVORITE_ICONS
-        let labels = [
-            i18n::tr("Folder"),
-            i18n::tr("Home"),
-            i18n::tr("Desktop"),
-            i18n::tr("Documents"),
-            i18n::tr("Downloads"),
-            i18n::tr("Pictures"),
-            i18n::tr("Music"),
-            i18n::tr("Videos"),
-            i18n::tr("Shared"),
-            i18n::tr("Templates"),
-            i18n::tr("Remote"),
-            i18n::tr("Cloud"),
-            i18n::tr("Bookmark"),
-            i18n::tr("Network"),
-        ];
-        let items: Vec<String> = FAVORITE_ICONS
-            .iter()
-            .zip(labels)
-            .map(|(n, l)| format!("{{\"id\":{},\"label\":{}}}", json(n), json(&l)))
-            .collect();
-        QString::from(&format!("[{}]", items.join(",")))
-    }
-
-    pub fn set_favorite_icon(mut self: Pin<&mut Self>, path: &QString, icon: &QString) {
+    pub fn set_folder_icon(mut self: Pin<&mut Self>, path: &QString, icon: &QString) {
         let (p, icon) = (path.to_string(), icon.to_string());
+        if p.is_empty() {
+            return;
+        }
         let mut list: Vec<(String, String)> = favorite_icon_choices()
             .into_iter()
             .filter(|(b, _)| *b != p)
             .collect();
-        if FAVORITE_ICONS.contains(&icon.as_str()) {
+        if is_icon_name(&icon) {
             list.push((p, icon));
         }
         let text: String = list.iter().map(|(p, i)| format!("{p}\t{i}\n")).collect();
@@ -4722,6 +4757,32 @@ impl Fili {
         {
             self.as_mut().places_changed();
         }
+    }
+
+    pub fn chosen_folder_icon(&self, path: &QString) -> QString {
+        QString::from(
+            &chosen_kit_icon(&path.to_string(), &favorite_icon_choices()).unwrap_or_default(),
+        )
+    }
+
+    pub fn folder_icon(&self, path: &QString) -> QString {
+        let p = path.to_string();
+        if let Some(icon) = chosen_kit_icon(&p, &favorite_icon_choices()) {
+            return QString::from(&icon);
+        }
+        let own = if p == home() {
+            "user"
+        } else if p == "/" {
+            "monitor"
+        } else if Path::new(&p) == ops::trash_files() {
+            "trash"
+        } else {
+            xdg_dirs()
+                .iter()
+                .find(|(d, _)| *d == p)
+                .map_or("folder", |(_, i)| kit_icon_of(i))
+        };
+        QString::from(own)
     }
 
     pub fn move_favorite(self: Pin<&mut Self>, path: &QString, delta: i32) -> bool {
@@ -4773,7 +4834,11 @@ impl Fili {
     pub fn pinned_tabs(&self) -> QString {
         let text = std::fs::read_to_string(crate::state::file("pinned-tabs")).unwrap_or_default();
         // A folder gone since (unmounted share, deleted) is not reopened
-        let paths: Vec<&str> = text.lines().map(str::trim).filter(|l| l.starts_with('/') && Path::new(l).is_dir()).collect();
+        let paths: Vec<&str> = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with('/') && Path::new(l).is_dir())
+            .collect();
         QString::from(paths.join("\n").as_str())
     }
 
@@ -5116,11 +5181,13 @@ impl Fili {
             trash,
             String::new(),
         ));
+        // The FiliIcon the user chose for a folder (a favorite, a folder of a pinned tab) takes the place of the theme icon
+        let chosen = favorite_icon_choices();
         let body: Vec<String> = items
             .iter()
             .map(|(s, n, p, i, dev)| {
                 format!(
-                    "{{\"section\":{},\"name\":{},\"path\":{},\"dev\":{},\"removable\":{},\"indent\":{},\"mono\":{},\"monoBright\":{},\"full\":{}}}",
+                    "{{\"section\":{},\"name\":{},\"path\":{},\"dev\":{},\"removable\":{},\"indent\":{},\"mono\":{},\"monoBright\":{},\"full\":{},\"kit\":{}}}",
                     json(s),
                     json(n),
                     json(p),
@@ -5130,7 +5197,8 @@ impl Fili {
                     !dev.is_empty() && indented.contains(p),
                     json(&icons::symbolic(i, &color)),
                     json(&icons::symbolic(i, &bright)),
-                    *i == "user-trash-full"
+                    *i == "user-trash-full",
+                    json(&if p.is_empty() { String::new() } else { sidebar_kit_icon(p, &chosen) })
                 )
             })
             .collect();
@@ -5203,6 +5271,39 @@ impl Fili {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_icon_is_any_kit_icon_and_older_theme_choices_still_show() {
+        let choices = vec![
+            ("/a".to_string(), "rocket-ship".to_string()),
+            ("/b".to_string(), "folder-music".to_string()),
+            ("/c".to_string(), "Bad Name!".to_string()),
+        ];
+        assert_eq!(
+            chosen_kit_icon("/a", &choices).as_deref(),
+            Some("rocket-ship")
+        );
+        assert_eq!(
+            chosen_kit_icon("/b", &choices).as_deref(),
+            Some("headphones"),
+            "a theme name of before: its kit icon"
+        );
+        assert_eq!(chosen_kit_icon("/c", &choices), None);
+        assert_eq!(chosen_kit_icon("/d", &choices), None);
+        // In the sidebar an older theme choice keeps its theme glyph: no kit icon for it
+        assert_eq!(sidebar_kit_icon("/a", &choices), "rocket-ship");
+        assert_eq!(sidebar_kit_icon("/b", &choices), "");
+        assert_eq!(sidebar_kit_icon("/c", &choices), "");
+        assert!(is_icon_name("folder-plus") && is_icon_name("mouse-pointer-2"));
+        assert!(!is_icon_name("") && !is_icon_name("../x") && !is_icon_name(&"a".repeat(41)));
+        // Every older theme choice has a kit icon of its own
+        for t in FAVORITE_ICONS {
+            assert!(
+                t == "folder" || kit_icon_of(t) != "folder",
+                "{t} falls back to a plain folder"
+            );
+        }
+    }
 
     #[test]
     fn results_found_later_are_the_only_ones_added() {
