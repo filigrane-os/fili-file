@@ -413,5 +413,21 @@
       "label": "Disk Usage…",
       "keys": "Ctrl+Shift+U"
     }
+  ],
+  "views": [
+    {
+      "name": "home",
+      "label": "Home",
+      "ctl": [
+        "goto ~"
+      ]
+    },
+    {
+      "name": "downloads",
+      "label": "Downloads",
+      "ctl": [
+        "goto xdg:DOWNLOAD"
+      ]
+    }
   ]
 }
