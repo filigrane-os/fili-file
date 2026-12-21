@@ -33,6 +33,8 @@ test:
 
 # Everything automated: unit tests, translation catalog, headless scenarios
 check: build test
+	$(CARGO) fmt --check
+	$(CARGO) clippy --release --locked --all-targets -- -D warnings
 	python3 -I scripts/check-i18n.py
 	python3 -I scripts/check-shell-menu.py
 	python3 -I scripts/fili-api-lint --app .

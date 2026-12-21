@@ -10,13 +10,12 @@ fn main() {
     if let Ok(o) = std::process::Command::new("git")
         .args(["describe", "--tags", "--always", "--dirty"])
         .output()
+        && o.status.success()
     {
-        if o.status.success() {
-            println!(
-                "cargo:rustc-env=FILI_FILE_GIT={}",
-                String::from_utf8_lossy(&o.stdout).trim()
-            );
-        }
+        println!(
+            "cargo:rustc-env=FILI_FILE_GIT={}",
+            String::from_utf8_lossy(&o.stdout).trim()
+        );
     }
     CxxQtBuilder::new_qml_module(
         QmlModule::new("Fili.Files")

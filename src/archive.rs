@@ -47,8 +47,7 @@ fn is_tar(ext: &str) -> bool {
 
 fn file_name(p: &Path) -> String {
     p.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Archive".into())
+        .map_or_else(|| "Archive".into(), |n| n.to_string_lossy().into_owned())
 }
 
 fn exists(p: &Path) -> bool {
@@ -69,7 +68,10 @@ fn unique(dir: &Path, stem: &str, ext: &str) -> PathBuf {
             format!("{s}.{ext}")
         })
     };
-    (1..).map(make).find(|p| !exists(p)).unwrap()
+    // ends: a folder holds finitely many names
+    #[allow(clippy::maybe_infinite_iter)]
+    let free = (1..).map(make).find(|p| !exists(p)).unwrap();
+    free
 }
 
 // Runs a program. stdin: closed, or the password followed by a line break (7z reads it so; never as an argument, which
@@ -171,6 +173,8 @@ const USAGE_PACK: &str = "usage: fili-archive pack [-f zip|7z|tar.gz|tar.xz|tar.
 
 // ---- pack ----------------------------------------------------------------------------------------------
 
+// one archive format per arm, clearer kept together
+#[allow(clippy::too_many_lines)]
 fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
     let (mut format, mut out, mut items) = (None::<String>, None::<PathBuf>, Vec::new());
     let (mut level, mut skip_hidden, mut ask_password) = ("normal".to_string(), false, false);
@@ -178,10 +182,10 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "-f" | "--format" => {
-                format = Some(it.next().ok_or("-f needs a format")?.to_lowercase())
+                format = Some(it.next().ok_or("-f needs a format")?.to_lowercase());
             }
             "-o" | "--output" => {
-                out = Some(PathBuf::from(it.next().ok_or("-o needs a file name")?))
+                out = Some(PathBuf::from(it.next().ok_or("-o needs a file name")?));
             }
             "-l" | "--level" => {
                 level = it.next().ok_or("-l needs a level")?.to_lowercase();
@@ -232,7 +236,7 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
                 .into_owned()
         })
         .collect();
-    if rels.iter().any(|r| r.is_empty()) {
+    if rels.iter().any(std::string::String::is_empty) {
         return Err("cannot compress the root folder".into());
     }
     // Output: -o (exact file, format deduced from its extension), otherwise next to the items, named after the item (or "Archive")
@@ -250,38 +254,35 @@ fn pack(args: &[String]) -> Result<Vec<PathBuf>, String> {
             }
         })
     };
-    let (dest, fmt) = match &out {
-        Some(o) => {
-            let o = std::path::absolute(o).map_err(|e| e.to_string())?;
-            let (o, fmt) = match (format.as_deref(), split_ext(&file_name(&o))) {
-                (None, Some((_, e))) => (o, fmt_of(e)?),
-                (f, _) => {
-                    let fmt = fmt_of(f.unwrap_or(&default))?;
-                    (o.with_file_name(format!("{}.{fmt}", file_name(&o))), fmt)
-                }
-            };
-            if exists(&o) {
-                return Err(format!("“{}” already exists", file_name(&o)));
+    let (dest, fmt) = if let Some(o) = &out {
+        let o = std::path::absolute(o).map_err(|e| e.to_string())?;
+        let (o, fmt) = match (format.as_deref(), split_ext(&file_name(&o))) {
+            (None, Some((_, e))) => (o, fmt_of(e)?),
+            (f, _) => {
+                let fmt = fmt_of(f.unwrap_or(&default))?;
+                (o.with_file_name(format!("{}.{fmt}", file_name(&o))), fmt)
             }
-            (o, fmt)
+        };
+        if exists(&o) {
+            return Err(format!("“{}” already exists", file_name(&o)));
         }
-        None => {
-            let stem = if items.len() == 1 {
-                let n = file_name(&items[0]);
-                // a file loses its extension (photo.jpg -> photo.zip), a folder keeps its name
-                match (
-                    fs::symlink_metadata(&items[0]).map(|m| m.is_dir()),
-                    n.rsplit_once('.'),
-                ) {
-                    (Ok(false), Some((s, _))) if !s.is_empty() => s.to_string(),
-                    _ => n,
-                }
-            } else {
-                "Archive".into()
-            };
-            let fmt = fmt_of(format.as_deref().unwrap_or(&default))?;
-            (unique(&base, &stem, &fmt), fmt)
-        }
+        (o, fmt)
+    } else {
+        let stem = if items.len() == 1 {
+            let n = file_name(&items[0]);
+            // a file loses its extension (photo.jpg -> photo.zip), a folder keeps its name
+            match (
+                fs::symlink_metadata(&items[0]).map(|m| m.is_dir()),
+                n.rsplit_once('.'),
+            ) {
+                (Ok(false), Some((s, _))) if !s.is_empty() => s.to_string(),
+                _ => n,
+            }
+        } else {
+            "Archive".into()
+        };
+        let fmt = fmt_of(format.as_deref().unwrap_or(&default))?;
+        (unique(&base, &stem, &fmt), fmt)
     };
     let dir = dest.parent().unwrap().to_path_buf();
     if !dir.is_dir() {
@@ -407,12 +408,11 @@ fn unpack_one(
     if !archive.is_file() {
         return Err(format!("“{name}” is not a file"));
     }
-    let (stem, ext) = split_ext(&name)
-        .map(|(s, e)| (s, e))
-        .unwrap_or_else(|| (name.clone(), ""));
-    let dir = into
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| archive.parent().unwrap().to_path_buf());
+    let (stem, ext) = split_ext(&name).map_or_else(|| (name.clone(), ""), |(s, e)| (s, e));
+    let dir = into.map_or_else(
+        || archive.parent().unwrap().to_path_buf(),
+        Path::to_path_buf,
+    );
     if !dir.is_dir() {
         return Err(format!("“{}” is not a folder", dir.display()));
     }
@@ -441,7 +441,7 @@ fn unpack_one(
     let done = run(program, &args, &dir, &[], password).and_then(|()| {
         let mut top: Vec<PathBuf> = fs::read_dir(&tmp)
             .map_err(|e| e.to_string())?
-            .filter_map(|e| e.ok())
+            .filter_map(std::result::Result::ok)
             .map(|e| e.path())
             .collect();
         if top.is_empty() {
@@ -510,7 +510,7 @@ fn list(args: &[String]) -> Result<(), String> {
         return Err("usage: fili-archive list ARCHIVE".into());
     };
     let name = file_name(Path::new(a));
-    let tar = split_ext(&name).map(|(_, e)| is_tar(e)).unwrap_or(false);
+    let tar = split_ext(&name).is_some_and(|(_, e)| is_tar(e));
     let st = if tar {
         Command::new("tar").args(["-tvf", a]).status()
     } else {
@@ -551,8 +551,10 @@ fn tx_made(paths: &[PathBuf], label: &str) {
     }
 }
 
+// sizes shown to the user: float precision is plenty
+#[allow(clippy::cast_precision_loss)]
 fn size_of(p: &Path) -> String {
-    let n = fs::metadata(p).map(|m| m.len()).unwrap_or(0) as f64;
+    let n = fs::metadata(p).map_or(0, |m| m.len()) as f64;
     match n {
         n if n >= 1e9 => format!("{:.1} GB", n / 1e9),
         n if n >= 1e6 => format!("{:.1} MB", n / 1e6),
@@ -657,7 +659,7 @@ pub fn run_cli(args: &[String]) -> i32 {
             );
         }
     }
-    if errors.is_empty() { 0 } else { 1 }
+    i32::from(!errors.is_empty())
 }
 
 // The About card of Archiveur (no window: printed). Labels are translated, values are shown as they are.

@@ -93,12 +93,8 @@ fn parse(buf: &[u8]) -> Vec<Record> {
         };
         let rdata = p + 10;
         let data = match rtype {
-            PTR => read_name(buf, rdata)
-                .map(|(n, _)| Data::Ptr(n))
-                .unwrap_or(Data::Other),
-            SRV => read_name(buf, rdata + 6)
-                .map(|(n, _)| Data::Srv(n))
-                .unwrap_or(Data::Other),
+            PTR => read_name(buf, rdata).map_or(Data::Other, |(n, _)| Data::Ptr(n)),
+            SRV => read_name(buf, rdata + 6).map_or(Data::Other, |(n, _)| Data::Srv(n)),
             A if rdlen == 4 => match buf.get(rdata..rdata + 4) {
                 Some(b) => Data::A(Ipv4Addr::new(b[0], b[1], b[2], b[3])),
                 None => Data::Other,
@@ -117,11 +113,11 @@ fn parse(buf: &[u8]) -> Vec<Record> {
 // A DNS question packet (class IN, ordinary query)
 fn question(items: &[(&str, u16)]) -> Vec<u8> {
     let mut p = vec![0, 0, 0, 0];
-    p.extend((items.len() as u16).to_be_bytes());
+    p.extend(u16::try_from(items.len()).unwrap_or(u16::MAX).to_be_bytes());
     p.extend([0, 0, 0, 0, 0, 0]);
     for (name, qtype) in items {
         for label in name.split('.') {
-            p.push(label.len() as u8);
+            p.push(u8::try_from(label.len()).unwrap_or(u8::MAX));
             p.extend(label.as_bytes());
         }
         p.push(0);
@@ -160,7 +156,7 @@ fn assemble(records: &[Record]) -> Vec<Server> {
             servers.push(Server { name, uri });
         }
     }
-    servers.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    servers.sort_by_cached_key(|s| s.name.to_lowercase());
     servers
 }
 
@@ -181,44 +177,10 @@ fn collect(sock: &UdpSocket, items: &[(&str, u16)], records: &mut Vec<Record>, w
 
 // The mDNS socket: 0.0.0.0:5353, address and port shared, member of 224.0.0.251
 fn open_socket() -> Option<UdpSocket> {
-    use std::os::fd::FromRawFd;
-    // SAFETY: plain socket calls on a descriptor created here; it is closed on every failure path and otherwise owned by
-    // the UdpSocket
-    unsafe {
-        let fd = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0);
-        if fd < 0 {
-            return None;
-        }
-        let one: libc::c_int = 1;
-        for opt in [libc::SO_REUSEADDR, libc::SO_REUSEPORT] {
-            libc::setsockopt(
-                fd,
-                libc::SOL_SOCKET,
-                opt,
-                (&one as *const libc::c_int).cast(),
-                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
-            );
-        }
-        let addr = libc::sockaddr_in {
-            sin_family: libc::AF_INET as libc::sa_family_t,
-            sin_port: 5353u16.to_be(),
-            sin_addr: libc::in_addr { s_addr: 0 },
-            sin_zero: [0; 8],
-        };
-        if libc::bind(
-            fd,
-            (&addr as *const libc::sockaddr_in).cast(),
-            std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
-        ) != 0
-        {
-            libc::close(fd);
-            return None;
-        }
-        let sock = UdpSocket::from_raw_fd(fd);
-        sock.join_multicast_v4(&Ipv4Addr::new(224, 0, 0, 251), &Ipv4Addr::UNSPECIFIED)
-            .ok()?;
-        Some(sock)
-    }
+    let sock = crate::sys::shared_udp_socket(5353)?;
+    sock.join_multicast_v4(&Ipv4Addr::new(224, 0, 0, 251), &Ipv4Addr::UNSPECIFIED)
+        .ok()?;
+    Some(sock)
 }
 
 // One discovery round (about 2 to 4 seconds)
@@ -279,13 +241,18 @@ static CACHE: Mutex<Vec<Server>> = Mutex::new(Vec::new());
 
 // The servers of the last scan
 pub fn cached() -> Vec<Server> {
-    CACHE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 // Scans and keeps the result; true when the list changed
 pub fn refresh() -> bool {
     let found = scan();
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let changed = *cache != found;
     *cache = found;
     changed
@@ -298,7 +265,7 @@ mod tests {
     fn name_bytes(name: &str) -> Vec<u8> {
         let mut b = Vec::new();
         for l in name.split('.') {
-            b.push(l.len() as u8);
+            b.push(u8::try_from(l.len()).unwrap_or(u8::MAX));
             b.extend(l.as_bytes());
         }
         b.push(0);
@@ -310,7 +277,7 @@ mod tests {
         b.extend(rtype.to_be_bytes());
         b.extend(1u16.to_be_bytes());
         b.extend(120u32.to_be_bytes());
-        b.extend((rdata.len() as u16).to_be_bytes());
+        b.extend(u16::try_from(rdata.len()).unwrap_or(u16::MAX).to_be_bytes());
         b.extend(rdata);
         b
     }

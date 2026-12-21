@@ -9,11 +9,6 @@ use std::{
 
 const PROGRAM: &str = "secret-tool";
 
-// Whether passwords can be kept: secret-tool is installed
-pub fn available() -> bool {
-    crate::tools::available(PROGRAM)
-}
-
 fn attributes(host: &str, user: &str) -> Vec<String> {
     ["service", "casier", "host", host, "user", user]
         .map(String::from)

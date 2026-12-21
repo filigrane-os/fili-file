@@ -60,7 +60,7 @@ pub fn parse(text: &str) -> Vec<Volume> {
     let mut out = Vec::new();
     for line in text.lines() {
         let f: std::collections::HashMap<String, String> = pairs(line).into_iter().collect();
-        let get = |k: &str| f.get(k).map(String::as_str).unwrap_or("");
+        let get = |k: &str| f.get(k).map_or("", String::as_str);
         let fstype = get("FSTYPE");
         // Removable: USB (HOTPLUG), card reader (RM), SD card of the built-in reader (mmcblk), never the system
         let mount_here = get("MOUNTPOINT");
@@ -505,10 +505,7 @@ fn journal(line: &str) {
     let dir = std::path::PathBuf::from(cache).join("fili-file");
     let _ = std::fs::create_dir_all(&dir);
     let file = dir.join("connect.log");
-    if std::fs::metadata(&file)
-        .map(|m| m.len() > 64 * 1024)
-        .unwrap_or(false)
-    {
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 64 * 1024) {
         let _ = std::fs::remove_file(&file);
     }
     if let Ok(mut f) = std::fs::OpenOptions::new()
@@ -518,8 +515,7 @@ fn journal(line: &str) {
     {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+            .map_or(0, |d| d.as_secs());
         let _ = writeln!(f, "[{secs}] {line}");
     }
 }
@@ -632,12 +628,14 @@ fn reply_kind(question: &str, reply: &str) -> String {
 // After a successful connection: the server is remembered (one line in the sidebar) and, if asked, so is the password
 fn finish(full: &str, host: &str, user: &str, password: &str, remember_password: bool) {
     remember_server(&server_uri(full));
-    if remember_password && !user.is_empty() && !password.is_empty() {
-        if let Err(e) = crate::creds::store(host, user, password) {
-            journal(&format!(
-                "the password could not be kept in the keyring: {e}"
-            ));
-        }
+    if remember_password
+        && !user.is_empty()
+        && !password.is_empty()
+        && let Err(e) = crate::creds::store(host, user, password)
+    {
+        journal(&format!(
+            "the password could not be kept in the keyring: {e}"
+        ));
     }
 }
 
@@ -970,7 +968,7 @@ pub fn connect_with(
     if scheme == "smb"
         && rest
             .split_once('/')
-            .map_or(true, |(_, path)| path.trim_matches('/').is_empty())
+            .is_none_or(|(_, path)| path.trim_matches('/').is_empty())
     {
         let folder = connect_shares(&full, user, password)?;
         finish(&full, &host, user, password, remember && kept.is_none());
@@ -1058,7 +1056,7 @@ mod tests {
 
     #[test]
     fn mtp_phone_from_udev() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         let phone = "I:1\nE:ID_MTP_DEVICE=1\nE:ID_MODEL_ENC=Pixel\\x206\nE:ID_BUS=usb\n";
         // c189:133 = bus 2, appareil 6
         let v = mtp_from_udev("c189:133", phone).unwrap();
@@ -1100,7 +1098,7 @@ mod tests {
 
     #[test]
     fn parses_lsblk() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         let text = concat!(
             "PATH=\"/dev/nvme0n1p2\" LABEL=\"\" SIZE=\"232.8G\" HOTPLUG=\"0\" MOUNTPOINT=\"/\" TYPE=\"part\" FSTYPE=\"ext4\"\n",
             "PATH=\"/dev/sda\" LABEL=\"\" SIZE=\"14.5G\" HOTPLUG=\"1\" MOUNTPOINT=\"\" TYPE=\"disk\" FSTYPE=\"\"\n",
@@ -1129,7 +1127,7 @@ mod tests {
 
     #[test]
     fn sd_card_and_system_disks() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         let text = concat!(
             "PATH=\"/dev/mmcblk0p1\" LABEL=\"CAMERA\" SIZE=\"29.7G\" HOTPLUG=\"0\" RM=\"0\" MOUNTPOINT=\"\" TYPE=\"part\" FSTYPE=\"exfat\"\n",
             "PATH=\"/dev/mmcblk1p2\" LABEL=\"\" SIZE=\"60G\" HOTPLUG=\"0\" RM=\"0\" MOUNTPOINT=\"/\" TYPE=\"part\" FSTYPE=\"ext4\"\n",
@@ -1142,7 +1140,7 @@ mod tests {
 
     #[test]
     fn network_names() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         assert_eq!(gvfs_name("smb-share:server=nas,share=docs"), "docs on nas");
         assert_eq!(gvfs_name("sftp:host=box,user=ana"), "box (sftp)");
         assert_eq!(

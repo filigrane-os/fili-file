@@ -1,6 +1,7 @@
 // Context shared with the assistant (fili-ai): the application writes its useful state (folder, selection) to
 // $XDG_RUNTIME_DIR/fili/context/<pid>.json. Nothing else runs: the file is read on demand by
 // `fili-context`, which finds the one of the active window by its pid (niri). Common contract: see the filigrane-ui skill.
+use std::fmt::Write as _;
 use std::{
     collections::HashMap,
     fs,
@@ -28,7 +29,9 @@ fn json(s: &str) -> String {
         match c {
             '"' => o.push_str("\\\""),
             '\\' => o.push_str("\\\\"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(o, "\\u{:04x}", u32::from(c));
+            }
             c => o.push(c),
         }
     }
@@ -119,10 +122,10 @@ fn dispatch(
     }
     on_command(id, verb.to_string(), arg.to_string(), body.to_string());
     let answer = rx.recv_timeout(timeout);
-    if let Ok(mut p) = PENDING.lock() {
-        if let Some(p) = p.as_mut() {
-            p.remove(&id);
-        }
+    if let Ok(mut p) = PENDING.lock()
+        && let Some(p) = p.as_mut()
+    {
+        p.remove(&id);
     }
     answer
         .unwrap_or_else(|_| "{\"ok\":false,\"error\":\"no answer from the window (busy?)\"}".into())
@@ -443,7 +446,7 @@ mod tests {
     use super::*;
 
     fn v(a: &[&str]) -> Vec<String> {
-        a.iter().map(|s| s.to_string()).collect()
+        a.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]

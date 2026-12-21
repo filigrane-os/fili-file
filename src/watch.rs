@@ -2,14 +2,16 @@
 // of events (copy of a big folder) are grouped: a single on_change call after 120 ms of calm.
 use std::{
     collections::HashMap,
-    ffi::CString,
+    fs::File,
+    io::Read,
+    os::fd::{AsFd, OwnedFd},
     path::{Path, PathBuf},
     sync::atomic::{AtomicI32, Ordering},
     sync::{Arc, Mutex},
 };
 
 pub struct Watcher {
-    fd: i32,
+    fd: OwnedFd,
     wd: Arc<AtomicI32>,
     // The folders of `watch_names`, with their watch descriptors
     names: Mutex<HashMap<PathBuf, i32>>,
@@ -36,31 +38,30 @@ const NAMES: u32 = libc::IN_CREATE
 
 impl Watcher {
     pub fn new(on_change: impl Fn() + Send + 'static) -> Option<Watcher> {
-        let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-        if fd < 0 {
-            // Without a word the folder would stop following its changes: say why in the journal
-            let why = fili_ui::watch::failure_message(
-                std::path::Path::new("the open folders"),
-                "inotify_init1",
-                &std::io::Error::last_os_error(),
-            );
-            crate::logs::push(crate::logs::ERROR, "watch", &why);
-            return None;
-        }
+        // The thread reads its own handle on the same inotify instance (dup), the Watcher keeps the other to add watches
+        let (fd, mut events) =
+            match crate::sys::inotify_init().and_then(|fd| Ok((fd.try_clone()?, fd))) {
+                Ok((fd, reader)) => (fd, File::from(reader)),
+                Err(e) => {
+                    // Without a word the folder would stop following its changes: say why in the journal
+                    let why = fili_ui::watch::failure_message(
+                        std::path::Path::new("the open folders"),
+                        "inotify_init1",
+                        &e,
+                    );
+                    crate::logs::push(crate::logs::ERROR, "watch", &why);
+                    return None;
+                }
+            };
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
-            let mut pfd = libc::pollfd {
-                fd,
-                events: libc::POLLIN,
-                revents: 0,
-            };
             loop {
-                if unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } <= 0 {
+                if events.read(&mut buf).map_or(true, |n| n == 0) {
                     return;
                 }
                 // Wait for calm: as long as events arrive, read them
-                while unsafe { libc::poll(&mut pfd, 1, 120) } > 0 {
-                    if unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } <= 0 {
+                while crate::sys::wait_for(events.as_fd(), libc::POLLIN, 120).unwrap_or(false) {
+                    if events.read(&mut buf).map_or(true, |n| n == 0) {
                         return;
                     }
                 }
@@ -76,11 +77,14 @@ impl Watcher {
 
     // Watches the names inside these folders (and only these): several at once, for the column view
     pub fn watch_names(&self, dirs: &[PathBuf]) {
-        let mut names = self.names.lock().unwrap_or_else(|e| e.into_inner());
+        let mut names = self
+            .names
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         names.retain(|dir, wd| {
             let keep = dirs.contains(dir);
             if !keep {
-                unsafe { libc::inotify_rm_watch(self.fd, *wd) };
+                crate::sys::rm_watch(self.fd.as_fd(), *wd);
             }
             keep
         });
@@ -88,10 +92,7 @@ impl Watcher {
             if names.contains_key(dir) {
                 continue;
             }
-            let Ok(c) = CString::new(dir.as_os_str().as_encoded_bytes()) else {
-                continue;
-            };
-            let wd = unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), NAMES) };
+            let wd = crate::sys::add_watch(self.fd.as_fd(), dir, NAMES);
             if wd >= 0 {
                 names.insert(dir.clone(), wd);
             }
@@ -102,12 +103,9 @@ impl Watcher {
     pub fn watch(&self, dir: &Path) {
         let old = self.wd.swap(-1, Ordering::SeqCst);
         if old >= 0 {
-            unsafe { libc::inotify_rm_watch(self.fd, old) };
+            crate::sys::rm_watch(self.fd.as_fd(), old);
         }
-        let Ok(c) = CString::new(dir.as_os_str().as_encoded_bytes()) else {
-            return;
-        };
-        let wd = unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), MASK) };
+        let wd = crate::sys::add_watch(self.fd.as_fd(), dir, MASK);
         self.wd.store(wd, Ordering::SeqCst);
     }
 }
