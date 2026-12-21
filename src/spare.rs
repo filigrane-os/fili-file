@@ -18,13 +18,13 @@ use std::{
     time::Duration,
 };
 
-// Variables of the launch that the claimed window takes over (focus token for the compositor, search path, terminal)
-const LAUNCH_ENV: [&str; 4] = [
-    "XDG_ACTIVATION_TOKEN",
-    "DESKTOP_STARTUP_ID",
-    "PATH",
-    "TERMINAL",
-];
+// Variables of the launch that the claimed window takes over (search path, terminal). They are kept with the claim and
+// read through `var`, never written to the environment: the claim arrives on the serve thread while Qt's threads run,
+// and setenv there races with their getenv (undefined behaviour in glibc). The compositor's focus token is not passed:
+// Qt only takes it from the environment, and niri focuses the window anyway when it is first shown.
+const LAUNCH_ENV: [&str; 2] = ["PATH", "TERMINAL"];
+// Variables of a launch's focus token, kept away from a spare (Qt would spend a stale token on the claimed window)
+const TOKEN_ENV: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
 // Variable that makes a new spare wait this many seconds before it loads (a launch just finished: not during its start)
 const DELAY_ENV: &str = "FILI_SPARE_DELAY";
 // Identity of the binary the spare runs, taken when it binds: a claim from another build (upgrade) is refused
@@ -89,18 +89,41 @@ fn exe_id() -> String {
         })
 }
 
-// What a claim carries: the arguments and the working folder of the launch that the spare takes over
-static CLAIM: OnceLock<(Vec<String>, String)> = OnceLock::new();
+// What a claim carries: the arguments, the working folder and the variables (LAUNCH_ENV) of the launch that the spare
+// takes over
+type Claim = (Vec<String>, String, Vec<(String, String)>);
+static CLAIM: OnceLock<Claim> = OnceLock::new();
 
 // Arguments of this launch (the claim's if the spare was claimed)
 pub fn args() -> Vec<String> {
     CLAIM
         .get()
-        .map_or_else(|| env::args().skip(1).collect(), |(a, _)| a.clone())
+        .map_or_else(|| env::args().skip(1).collect(), |(a, _, _)| a.clone())
+}
+
+// A variable of this launch: the claim's value for LAUNCH_ENV (the spare's own when the launch had none), else the
+// environment of the process
+pub fn var(key: &str) -> Option<String> {
+    CLAIM
+        .get()
+        .and_then(|(_, _, launch)| launch_var(launch, key))
+        .or_else(|| env::var(key).ok())
+}
+
+fn launch_var(launch: &[(String, String)], key: &str) -> Option<String> {
+    LAUNCH_ENV
+        .contains(&key)
+        .then(|| {
+            launch
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        })
+        .flatten()
 }
 
 pub fn cwd() -> Option<String> {
-    CLAIM.get().map(|(_, c)| c.clone()).or_else(|| {
+    CLAIM.get().map(|(_, c, _)| c.clone()).or_else(|| {
         env::current_dir()
             .ok()
             .map(|d| d.to_string_lossy().into_owned())
@@ -248,25 +271,15 @@ pub fn start_later(secs: u64) {
 
 fn spawn(delay: u64) {
     if let Some(exe) = exe_path() {
-        let mut cmd = Command::new(exe);
-        cmd.arg("--spare")
-            .current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0);
-        if delay > 0 {
-            cmd.env(DELAY_ENV, delay.to_string());
-        }
-        let _ = cmd.spawn();
+        let _ = spare_command(exe, delay).spawn();
     }
 }
 
-// In the spare, first thing: waits the delay asked by start_later
+// In the spare, first thing: waits the delay asked by start_later (the variable stays: spawn sets or removes it for the
+// next spare, and nothing else reads it)
 pub fn wait_delay() {
     if let Some(s) = env::var(DELAY_ENV).ok().and_then(|v| v.parse::<u64>().ok()) {
         std::thread::sleep(Duration::from_secs(s));
-        crate::sys::set_env(DELAY_ENV, None);
     }
 }
 
@@ -308,16 +321,7 @@ pub fn serve(listener: UnixListener, on_claim: impl Fn() + Send + 'static) {
                     if c.write_all(b"ok\n").is_err() {
                         continue;
                     }
-                    for k in LAUNCH_ENV {
-                        match msg.env.iter().find(|(n, _)| n == k) {
-                            Some((_, v)) => crate::sys::set_env(k, Some(v.as_ref())),
-                            None if k.starts_with("XDG_ACT") || k.starts_with("DESKTOP_") => {
-                                crate::sys::set_env(k, None);
-                            }
-                            None => {}
-                        }
-                    }
-                    let _ = CLAIM.set((msg.args, msg.cwd));
+                    let _ = CLAIM.set((msg.args, msg.cwd, msg.env));
                     free_socket();
                     on_claim();
                     if enabled() {
@@ -340,6 +344,26 @@ fn free_socket() {
     if let Some(sock) = socket() {
         let _ = fs::remove_file(sock);
     }
+}
+
+// The spare's environment is set here, on the child, never on this process: the delay (or none), no focus token
+fn spare_command(exe: PathBuf, delay: u64) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.arg("--spare")
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
+    if delay > 0 {
+        cmd.env(DELAY_ENV, delay.to_string());
+    } else {
+        cmd.env_remove(DELAY_ENV);
+    }
+    for k in TOKEN_ENV {
+        cmd.env_remove(k);
+    }
+    cmd
 }
 
 #[cfg(test)]
@@ -369,6 +393,51 @@ mod tests {
         let m = decode(&encode("quit", "", "", &[], &[]));
         assert_eq!(m.verb, "quit");
         assert!(m.env.is_empty() && m.args.is_empty());
+    }
+
+    #[test]
+    fn launch_variables_come_from_the_claim() {
+        let launch = vec![("PATH".to_string(), "/launch/bin".to_string())];
+        assert_eq!(launch_var(&launch, "PATH").as_deref(), Some("/launch/bin"));
+        // Missing from the launch: the spare's own value is used
+        assert_eq!(launch_var(&launch, "TERMINAL"), None);
+        // Only the listed variables are taken over
+        let other = vec![("HOME".to_string(), "/x".to_string())];
+        assert_eq!(launch_var(&other, "HOME"), None);
+    }
+
+    #[test]
+    fn a_spare_gets_its_environment_on_the_command() {
+        let envs = |c: &Command| -> Vec<(String, Option<String>)> {
+            let mut v: Vec<_> = c
+                .get_envs()
+                .map(|(k, v)| {
+                    (
+                        k.to_string_lossy().into_owned(),
+                        v.map(|v| v.to_string_lossy().into_owned()),
+                    )
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        let unset = |k: &str| (k.to_string(), None);
+        assert_eq!(
+            envs(&spare_command(PathBuf::from("/bin/true"), 3)),
+            vec![
+                unset("DESKTOP_STARTUP_ID"),
+                (DELAY_ENV.to_string(), Some("3".to_string())),
+                unset("XDG_ACTIVATION_TOKEN"),
+            ]
+        );
+        assert_eq!(
+            envs(&spare_command(PathBuf::from("/bin/true"), 0)),
+            vec![
+                unset("DESKTOP_STARTUP_ID"),
+                unset(DELAY_ENV),
+                unset("XDG_ACTIVATION_TOKEN"),
+            ]
+        );
     }
 
     #[test]

@@ -1,0 +1,6 @@
+# The program never writes its own environment: setenv while Qt's threads run races with their getenv (undefined
+# behaviour in glibc). Values are passed explicitly (spare::var, Command::env); only the tests use sys::set_env.
+disallowed-methods = [
+    { path = "std::env::set_var", reason = "races with getenv in Qt's threads: pass the value explicitly" },
+    { path = "std::env::remove_var", reason = "races with getenv in Qt's threads: pass the value explicitly" },
+]

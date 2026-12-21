@@ -170,12 +170,13 @@ pub fn shared_udp_socket(port: u16) -> Option<UdpSocket> {
     Some(UdpSocket::from(fd))
 }
 
-/// Sets (`Some`) or removes (`None`) an environment variable of the process. Only for the moments when no other thread
-/// reads the environment: the spare before it starts its window, the tests.
+/// Sets (`Some`) or removes (`None`) an environment variable of the process, for the tests only: the program itself never
+/// writes its environment (setenv races with the getenv of Qt's threads; values are passed explicitly instead).
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 pub fn set_env(key: &str, value: Option<&std::ffi::OsStr>) {
-    // SAFETY: the callers change the environment while nothing else reads it concurrently: the spare when it is
-    // started or claimed (its window is not shown yet: Qt reads the variables when it does), the tests for variables
-    // that they alone read or that they all set to the same value
+    // SAFETY: no Qt runs in the tests, and they change only variables that they alone read or that they all set to the
+    // same value
     unsafe {
         match value {
             Some(v) => std::env::set_var(key, v),
