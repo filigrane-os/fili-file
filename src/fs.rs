@@ -50,7 +50,9 @@ fn build(path: &Path, m: &fs::Metadata) -> Entry {
             .created()
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(m.mtime(), |d| d.as_secs() as i64),
+            .map_or(m.mtime(), |d| {
+                i64::try_from(d.as_secs()).unwrap_or(i64::MAX)
+            }),
         mode: m.permissions().mode() & 0o777,
         uid: m.uid(),
         kind: crate::icons::kind(&name, m.is_dir()),
@@ -120,7 +122,7 @@ pub fn sort(v: &mut [Entry], key: Key, desc: bool) {
             Key::Created => a.created.cmp(&b.created),
             Key::Permissions => a.mode.cmp(&b.mode),
             Key::Owner => natural(&owner(a.uid), &owner(b.uid)),
-            _ => Ordering::Equal,
+            Key::Name => Ordering::Equal,
         }
         .then_with(|| natural(&a.name, &b.name));
         if desc { o.reverse() } else { o }
@@ -130,18 +132,13 @@ pub fn sort(v: &mut [Entry], key: Key, desc: bool) {
 // Name of the owner (passwd), kept in memory; otherwise the number
 pub fn owner(uid: u32) -> String {
     static CACHE: std::sync::Mutex<Vec<(u32, String)>> = std::sync::Mutex::new(Vec::new());
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((_, n)) = cache.iter().find(|(u, _)| *u == uid) {
         return n.clone();
     }
-    let p = unsafe { libc::getpwuid(uid) };
-    let name = if p.is_null() {
-        uid.to_string()
-    } else {
-        unsafe { std::ffi::CStr::from_ptr((*p).pw_name) }
-            .to_string_lossy()
-            .into_owned()
-    };
+    let name = crate::sys::user_name(uid).unwrap_or_else(|| uid.to_string());
     cache.push((uid, name.clone()));
     name
 }
@@ -156,6 +153,8 @@ pub fn permissions(mode: u32) -> String {
 }
 
 // Natural order: ignoring case and accents, numbers compared by value ("photo 2" before "photo 10")
+// short names of the matching algorithm
+#[allow(clippy::many_single_char_names)]
 pub fn natural(a: &str, b: &str) -> Ordering {
     let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
     loop {
@@ -273,7 +272,7 @@ pub fn fuzzy(path: &str, needle: &str) -> Option<i64> {
                 score += 10;
             }
             if n > 0 {
-                score -= (i - pos[n - 1] - 1) as i64;
+                score -= i64::try_from(i - pos[n - 1] - 1).unwrap_or(i64::MAX);
                 if i == pos[n - 1] + 1 {
                     score += 8;
                 }
@@ -285,7 +284,7 @@ pub fn fuzzy(path: &str, needle: &str) -> Option<i64> {
         total += score;
     }
     // Short paths first on a tie
-    any.then_some(total * 4 - (hay.len() - base) as i64)
+    any.then_some(total * 4 - i64::try_from(hay.len() - base).unwrap_or(i64::MAX))
 }
 
 // Mount points that make a recursive walk crawl: network file systems and FUSE (cloud drives such as rclone,
@@ -332,6 +331,8 @@ pub fn walk(
     walk_with(root, hidden, metadata, cap, &mounts, emit);
 }
 
+// the parallel walk keeps its shared state and workers together
+#[allow(clippy::too_many_lines)]
 pub fn walk_with(
     root: &Path,
     hidden: bool,
@@ -345,6 +346,10 @@ pub fn walk_with(
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
     };
     use std::time::{Duration, Instant};
+    struct Shared {
+        queue: std::collections::VecDeque<PathBuf>,
+        busy: usize,
+    }
     // Slow mounts the search does not enter: the ones strictly below root. Inside a slow mount, the user asked
     // for it: walk it, gently (two readers instead of one per core).
     let skip: Vec<&PathBuf> = mounts
@@ -358,10 +363,6 @@ pub fn walk_with(
         std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 6))
     };
 
-    struct Shared {
-        queue: std::collections::VecDeque<PathBuf>,
-        busy: usize,
-    }
     let shared = Mutex::new(Shared {
         queue: std::collections::VecDeque::from([PathBuf::new()]),
         busy: 0,
@@ -422,8 +423,10 @@ pub fn walk_with(
                                 path: full.to_string_lossy().into_owned(),
                                 name: sub.to_string_lossy().into_owned(),
                                 is_dir,
-                                size: meta.as_ref().map_or(0, |m| m.len()),
-                                mtime: meta.as_ref().map_or(0, |m| m.mtime()),
+                                size: meta.as_ref().map_or(0, std::fs::Metadata::len),
+                                mtime: meta
+                                    .as_ref()
+                                    .map_or(0, std::os::unix::fs::MetadataExt::mtime),
                                 exec: false,
                                 created: 0,
                                 mode: 0,
@@ -478,6 +481,8 @@ pub(crate) fn fold(c: char) -> char {
 }
 
 // Sizes in binary units, like the fili-shell (GiB, MiB)
+// sizes shown to the user: float precision is plenty
+#[allow(clippy::cast_precision_loss)]
 pub fn size(n: u64) -> String {
     const UNITS: [&str; 4] = ["%1 KiB", "%1 MiB", "%1 GiB", "%1 TiB"];
     if n < 1024 {
@@ -489,7 +494,7 @@ pub fn size(n: u64) -> String {
         v /= 1024.0;
         i += 1;
     }
-    let d = if v < 10.0 { 1 } else { 0 };
+    let d = usize::from(v < 10.0);
     match i {
         0 => trf("%1 KiB", &[&num(v, d)]),
         1 => trf("%1 MiB", &[&num(v, d)]),
@@ -500,17 +505,8 @@ pub fn size(n: u64) -> String {
 
 // Local time (y, m, d, h, min, day of the year)
 pub(crate) fn local(t: i64) -> (i32, i32, i32, i32, i32, i32) {
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let t = t as libc::time_t;
-    unsafe { libc::localtime_r(&t, &mut tm) };
-    (
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_yday,
-    )
+    let tm = crate::sys::local_time(t);
+    (tm.year, tm.month, tm.day, tm.hour, tm.minute, tm.yday)
 }
 
 // "Today, 14:32", "Yesterday, 09:10", otherwise the date in the order of the language (catalog)
@@ -541,10 +537,7 @@ pub fn count(n: usize) -> String {
 
 // Free space of the file system that contains dir
 pub fn free(dir: &Path) -> Option<u64> {
-    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0)
-        .then(|| s.f_bavail as u64 * s.f_frsize as u64)
+    crate::sys::free_space(dir)
 }
 
 pub fn error(e: &io::Error) -> String {
@@ -642,7 +635,7 @@ mod tests {
     #[test]
     fn sizes() {
         // English texts whatever the language of the session (the catalog is read once)
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         assert_eq!(size(512), "512 B");
         assert_eq!(size(1536), "1.5 KiB");
         assert_eq!(size(20 * 1024 * 1024), "20 MiB");

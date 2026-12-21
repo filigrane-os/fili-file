@@ -52,7 +52,7 @@ pub fn parse_desktop(id: &str, text: &str) -> Option<App> {
                     .split(';')
                     .filter(|c| !c.is_empty())
                     .map(String::from)
-                    .collect()
+                    .collect();
             }
             "NoDisplay" | "Hidden" => hidden |= v == "true",
             "Type" if v != "Application" => return None,
@@ -168,15 +168,14 @@ fn edit_section(
     mime: &str,
     f: impl Fn(Vec<String>) -> Vec<String>,
 ) {
-    let start = match lines.iter().position(|l| l.trim() == header) {
-        Some(i) => i,
-        None => {
-            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
-                lines.push(String::new());
-            }
-            lines.push(header.to_string());
-            lines.len() - 1
+    let start = if let Some(i) = lines.iter().position(|l| l.trim() == header) {
+        i
+    } else {
+        if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+            lines.push(String::new());
         }
+        lines.push(header.to_string());
+        lines.len() - 1
     };
     let end = lines[start + 1..]
         .iter()
@@ -340,6 +339,28 @@ pub fn command(app: &App, path: &str) -> Vec<String> {
     }
 }
 
+// Names the windows of an application may carry as app-id: its StartupWMClass, the id of its .desktop file without the
+// extension, and the program it runs (lowercase, to compare without case)
+pub fn window_names(app: &App) -> Vec<String> {
+    let program = app
+        .exec
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    [
+        app.wm_class.as_str(),
+        app.id.trim_end_matches(".desktop"),
+        program,
+    ]
+    .iter()
+    .filter(|n| !n.is_empty())
+    .map(|n| n.to_lowercase())
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,26 +449,4 @@ mod tests {
         );
         assert_eq!(m["image/png"], ["imv.desktop", "b.desktop"]);
     }
-}
-
-// Names the windows of an application may carry as app-id: its StartupWMClass, the id of its .desktop file without the
-// extension, and the program it runs (lowercase, to compare without case)
-pub fn window_names(app: &App) -> Vec<String> {
-    let program = app
-        .exec
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .rsplit('/')
-        .next()
-        .unwrap_or("");
-    [
-        app.wm_class.as_str(),
-        app.id.trim_end_matches(".desktop"),
-        program,
-    ]
-    .iter()
-    .filter(|n| !n.is_empty())
-    .map(|n| n.to_lowercase())
-    .collect()
 }

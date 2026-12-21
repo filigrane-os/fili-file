@@ -760,7 +760,8 @@ use crate::{apps, discover, fs, i18n, icons, ops, pick, visits, volumes, watch::
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use qobject::*;
+use qobject::{Fili, FolderModel};
+use std::fmt::Write as _;
 use std::{
     collections::HashSet,
     env,
@@ -870,12 +871,13 @@ fn write_bookmarks(list: &[(String, String)]) -> std::io::Result<()> {
     }
     let mut text = String::new();
     for (p, label) in list {
-        text.push_str(&format!(
-            "file://{}{}{}\n",
+        let _ = writeln!(
+            text,
+            "file://{}{}{}",
             ops::encode(p),
             if label.is_empty() { "" } else { " " },
             label
-        ));
+        );
     }
     std::fs::write(file, text)
 }
@@ -913,7 +915,7 @@ fn favorite_icon_file() -> PathBuf {
 fn kit_icon_of(theme: &str) -> &'static str {
     match theme {
         "user-home" => "user",
-        "user-desktop" => "monitor",
+        "user-desktop" | "computer" => "monitor",
         "folder-documents" => "file-text",
         "folder-download" => "download",
         "folder-pictures" => "image",
@@ -927,7 +929,6 @@ fn kit_icon_of(theme: &str) -> &'static str {
         "network-workgroup" => "network",
         "user-trash" | "user-trash-full" => "trash",
         "folder-applications" => "grid",
-        "computer" => "monitor",
         "drive-harddisk" | "drive-removable-media" => "hard-drive",
         _ => "folder",
     }
@@ -986,11 +987,15 @@ fn shift_path(paths: &mut [String], path: &str, delta: i32) -> bool {
     let Some(i) = paths.iter().position(|p| p == path) else {
         return false;
     };
-    let j = i as i64 + i64::from(delta.signum());
-    if j < 0 || j >= paths.len() as i64 {
+    let j = if delta < 0 {
+        i.checked_sub(1)
+    } else {
+        i.checked_add(usize::from(delta > 0))
+    };
+    let Some(j) = j.filter(|&j| j < paths.len()) else {
         return false;
-    }
-    paths.swap(i, j as usize);
+    };
+    paths.swap(i, j);
     true
 }
 
@@ -999,7 +1004,7 @@ fn place_path(paths: &mut Vec<String>, path: &str, index: i32) -> bool {
     let Some(i) = paths.iter().position(|p| p == path) else {
         return false;
     };
-    let j = (index.max(0) as usize).min(paths.len() - 1);
+    let j = usize::try_from(index).unwrap_or(0).min(paths.len() - 1);
     if i == j {
         return false;
     }
@@ -1094,7 +1099,9 @@ fn json(s: &str) -> String {
         match c {
             '"' => o.push_str("\\\""),
             '\\' => o.push_str("\\\\"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(o, "\\u{:04x}", u32::from(c));
+            }
             c => o.push(c),
         }
     }
@@ -1131,7 +1138,9 @@ fn spawn_detached(cmd: &mut Command) {
 static THUMBS_SEEN: std::sync::Mutex<Option<HashSet<PathBuf>>> = std::sync::Mutex::new(None);
 
 fn thumb_known(t: &Path) -> bool {
-    let mut g = THUMBS_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = THUMBS_SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let seen = g.get_or_insert_with(HashSet::new);
     if seen.contains(t) {
         return true;
@@ -1192,7 +1201,7 @@ fn preview(path: &str) -> String {
             out.push('\n');
         }
         if total > 30 {
-            out.push_str(&format!("… {}\n", total - 30));
+            let _ = writeln!(out, "… {}", total - 30);
         }
         return out;
     }
@@ -1296,36 +1305,35 @@ fn quick_look(path: &str) -> String {
             out.push('\n');
         }
         if total > 500 {
-            out.push_str(&format!("… {}\n", total - 500));
+            let _ = writeln!(out, "… {}", total - 500);
         }
         return out;
     }
     // PDF: read by the overlay itself (QtPdf, selectable text)
     if path.to_lowercase().ends_with(".pdf") {
         return "pdf\n".into();
-    } else {
-        let mut buf = Vec::new();
-        if std::fs::File::open(p)
-            .and_then(|f| f.take(512 << 10).read_to_end(&mut buf))
-            .is_ok()
-            && !buf.contains(&0)
-        {
-            let cut = meta.len() > buf.len() as u64;
-            let text = match String::from_utf8(buf) {
-                Ok(t) => Some(t),
-                Err(e) => {
-                    // Cut in the middle of a character at the end: the valid beginning is kept
-                    let n = e.utf8_error().valid_up_to();
-                    if e.utf8_error().error_len().is_none() && n + 4 >= e.as_bytes().len() {
-                        Some(String::from_utf8_lossy(&e.as_bytes()[..n]).into_owned())
-                    } else {
-                        None
-                    }
+    }
+    let mut buf = Vec::new();
+    if std::fs::File::open(p)
+        .and_then(|f| f.take(512 << 10).read_to_end(&mut buf))
+        .is_ok()
+        && !buf.contains(&0)
+    {
+        let cut = meta.len() > buf.len() as u64;
+        let text = match String::from_utf8(buf) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                // Cut in the middle of a character at the end: the valid beginning is kept
+                let n = e.utf8_error().valid_up_to();
+                if e.utf8_error().error_len().is_none() && n + 4 >= e.as_bytes().len() {
+                    Some(String::from_utf8_lossy(&e.as_bytes()[..n]).into_owned())
+                } else {
+                    None
                 }
-            };
-            if let Some(t) = text {
-                return format!("text\n{t}{}", if cut { "\n…" } else { "" });
             }
+        };
+        if let Some(t) = text {
+            return format!("text\n{t}{}", if cut { "\n…" } else { "" });
         }
     }
     // Cannot be shown: the facts of the file
@@ -1352,7 +1360,9 @@ static SHARED: std::sync::Mutex<Shared> = std::sync::Mutex::new(Shared {
     clip_cut: false,
 });
 fn shared() -> std::sync::MutexGuard<'static, Shared> {
-    SHARED.lock().unwrap_or_else(|e| e.into_inner())
+    SHARED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 // Name without the extension of a recognized archive (None: it is not an archive)
@@ -1410,6 +1420,8 @@ fn bin(name: &str) -> String {
     crate::tools::find(name).map_or_else(|| name.to_string(), |p| p.to_string_lossy().into_owned())
 }
 
+// independent view flags (hidden files, folders first, ...) read by QML properties
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Default)]
 pub struct FolderModelRust {
     path: QString,
@@ -1622,7 +1634,7 @@ fn suggest(text: &str, limit: usize) -> Vec<(String, String, bool)> {
             .into_iter()
             .filter_map(|v| fs::fuzzy(&v.path, t).map(|s| (s, v.path)))
             .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        scored.sort_by_key(|a| std::cmp::Reverse(a.0));
         jumps = scored
             .into_iter()
             .take(limit)
@@ -1688,6 +1700,13 @@ fn base(p: &str) -> String {
         .map_or(p.to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+/// A row number as Qt counts them (a folder never holds 2^31 entries)
+fn qt_row(i: usize) -> i32 {
+    i32::try_from(i).unwrap_or(i32::MAX)
+}
+
+// QML invokables: cxx-qt calls them on the object, many do not read it
+#[expect(clippy::unused_self)]
 impl FolderModel {
     fn row(&self, row: i32) -> Option<&fs::Entry> {
         usize::try_from(row).ok().and_then(|r| self.rows.get(r))
@@ -1697,7 +1716,7 @@ impl FolderModel {
         self.rows
             .iter()
             .position(|e| e.name == name)
-            .map_or(0, |i| i as i32)
+            .map_or(0, qt_row)
     }
 
     // Current list filtered (hidden) and sorted, without re-reading the disk
@@ -1727,7 +1746,7 @@ impl FolderModel {
                     let score = if !query.words.is_empty() {
                         fs::fuzzy(&e.name, &query.words)?
                     } else if query.by_size() {
-                        e.size as i64
+                        i64::try_from(e.size).unwrap_or(i64::MAX)
                     } else if query.by_date() {
                         e.mtime
                     } else {
@@ -1797,14 +1816,56 @@ impl FolderModel {
         r.now = unix_now();
     }
 
+    // A change of every row, inside the reset the views expect around it
+    fn reset_with(mut self: Pin<&mut Self>, change: impl FnOnce(Pin<&mut Self>)) {
+        // SAFETY: begin and end are paired around the change, on the interface thread, as Qt requires of a model
+        unsafe { self.as_mut().begin_reset_model() };
+        change(self.as_mut());
+        // SAFETY: closes the reset opened above
+        unsafe { self.as_mut().end_reset_model() };
+    }
+
+    // Removes the row `i` (which exists), telling the views
+    fn remove_row(mut self: Pin<&mut Self>, i: usize) {
+        let row = qt_row(i);
+        // SAFETY: begin and end are paired around the removal of exactly that row, which exists, as Qt requires
+        unsafe {
+            self.as_mut()
+                .begin_remove_rows(&QModelIndex::default(), row, row);
+        }
+        self.as_mut().rust_mut().rows.remove(i);
+        // SAFETY: closes the removal opened above
+        unsafe { self.as_mut().end_remove_rows() };
+    }
+
+    // Inserts `rows` at `at` (at most the number of rows), telling the views
+    fn insert_rows(
+        mut self: Pin<&mut Self>,
+        at: usize,
+        rows: impl ExactSizeIterator<Item = fs::Entry>,
+    ) {
+        if rows.len() == 0 {
+            return;
+        }
+        let (first, last) = (qt_row(at), qt_row(at + rows.len() - 1));
+        // SAFETY: begin and end are paired around the insertion of exactly these rows, as Qt requires
+        unsafe {
+            self.as_mut()
+                .begin_insert_rows(&QModelIndex::default(), first, last);
+        }
+        self.as_mut().rust_mut().rows.splice(at..at, rows);
+        // SAFETY: closes the insertion opened above
+        unsafe { self.as_mut().end_insert_rows() };
+    }
+
     // Replaces the list (new folder, sort, hidden): the view starts again from zero
     fn rebuild(mut self: Pin<&mut Self>) {
         let rows = self.filtered();
         self.as_mut().rust_mut().held = false;
-        unsafe { self.as_mut().begin_reset_model() };
-        self.as_mut().rust_mut().rows = rows;
-        self.as_mut().set_status();
-        unsafe { self.as_mut().end_reset_model() };
+        self.as_mut().reset_with(|mut m| {
+            m.as_mut().rust_mut().rows = rows;
+            m.set_status();
+        });
     }
 
     pub fn hold(mut self: Pin<&mut Self>) {
@@ -1825,9 +1886,8 @@ impl FolderModel {
             .map(|e| &e.path)
             .eq(new.iter().map(|e| &e.path))
         {
-            unsafe { self.as_mut().begin_reset_model() };
-            self.as_mut().rust_mut().rows = new;
-            unsafe { self.as_mut().end_reset_model() };
+            self.as_mut()
+                .reset_with(|mut m| m.as_mut().rust_mut().rows = new);
         }
         self.as_mut().set_status();
         // Matching and reading 500 results runs on the interface thread: never more than a quarter of its time
@@ -1838,29 +1898,16 @@ impl FolderModel {
 
     // The rows shown stay in place (the ones no longer on the disk leave), the new results go after them
     fn keep_and_append(mut self: Pin<&mut Self>, new: Vec<fs::Entry>) {
-        let none = QModelIndex::default();
         let kept: HashSet<&str> = new.iter().map(|e| e.path.as_str()).collect();
         for i in (0..self.rows.len()).rev() {
             let path = &self.rows[i].path;
             if !kept.contains(path.as_str()) && Path::new(path).symlink_metadata().is_err() {
-                unsafe { self.as_mut().begin_remove_rows(&none, i as i32, i as i32) };
-                self.as_mut().rust_mut().rows.remove(i);
-                unsafe { self.as_mut().end_remove_rows() };
+                self.as_mut().remove_row(i);
             }
         }
         let added = missing(&self.rows, new);
-        if !added.is_empty() {
-            let first = self.rows.len();
-            unsafe {
-                self.as_mut().begin_insert_rows(
-                    &none,
-                    first as i32,
-                    (first + added.len() - 1) as i32,
-                )
-            };
-            self.as_mut().rust_mut().rows.extend(added);
-            unsafe { self.as_mut().end_insert_rows() };
-        }
+        let end = self.rows.len();
+        self.as_mut().insert_rows(end, added.into_iter());
     }
 
     // Same folder re-read: only the rows added, removed or modified move, the view keeps its position
@@ -1887,24 +1934,20 @@ impl FolderModel {
                 + new.iter().filter(|e| !old_keys.contains(&key(e))).count()
         };
         if changes > 200 {
-            unsafe { self.as_mut().begin_reset_model() };
-            self.as_mut().rust_mut().rows = new;
-            unsafe { self.as_mut().end_reset_model() };
+            drop(new_keys);
+            self.as_mut()
+                .reset_with(|mut m| m.as_mut().rust_mut().rows = new);
         } else {
-            let none = QModelIndex::default();
             for i in (0..self.rows.len()).rev() {
                 if !new_keys.contains(&key(&self.rows[i])) {
-                    unsafe { self.as_mut().begin_remove_rows(&none, i as i32, i as i32) };
-                    self.as_mut().rust_mut().rows.remove(i);
-                    unsafe { self.as_mut().end_remove_rows() };
+                    self.as_mut().remove_row(i);
                 }
             }
-            // The remaining rows are in the order of new: insert the missing ones in their place
+            // The remaining rows are in the order of new: insert the missing ones in their place (a copy each: at most
+            // 200, and `new_keys` borrows `new`)
             for (i, e) in new.iter().enumerate() {
                 if self.rows.get(i).is_none_or(|o| key(o) != key(e)) {
-                    unsafe { self.as_mut().begin_insert_rows(&none, i as i32, i as i32) };
-                    self.as_mut().rust_mut().rows.insert(i, e.clone());
-                    unsafe { self.as_mut().end_insert_rows() };
+                    self.as_mut().insert_rows(i, std::iter::once(e.clone()));
                 }
             }
         }
@@ -1973,7 +2016,7 @@ impl FolderModel {
             }
             let qt = self.qt_thread();
             self.as_mut().rust_mut().column_watcher = Watcher::new(move || {
-                let _ = qt.queue(|m| m.columns_changed());
+                let _ = qt.queue(qobject::FolderModel::columns_changed);
             });
         }
         if let Some(w) = &self.column_watcher {
@@ -2119,21 +2162,18 @@ impl FolderModel {
             let _ = qt.queue(move |mut m| {
                 m.reloading.store(false, Ordering::SeqCst);
                 if m.dir == dir {
-                    match listing {
-                        Ok(all) => {
-                            m.as_mut().rust_mut().all = all;
-                            if m.filter.is_empty() {
-                                m.as_mut().drop_index();
-                            } else {
-                                m.as_mut().update_index();
-                            }
-                            m.as_mut().apply();
+                    if let Ok(all) = listing {
+                        m.as_mut().rust_mut().all = all;
+                        if m.filter.is_empty() {
+                            m.as_mut().drop_index();
+                        } else {
+                            m.as_mut().update_index();
                         }
-                        Err(_) => {
-                            let mut p = PathBuf::from(&m.dir);
-                            while !p.is_dir() && p.pop() {}
-                            m.as_mut().navigate(p, None);
-                        }
+                        m.as_mut().apply();
+                    } else {
+                        let mut p = PathBuf::from(&m.dir);
+                        while !p.is_dir() && p.pop() {}
+                        m.as_mut().navigate(p, None);
                     }
                     m.as_mut().reloaded();
                 }
@@ -2444,22 +2484,19 @@ impl FolderModel {
             .ok()
             .and_then(|rel| rel.components().next())
             .map(|c| c.as_os_str().to_string_lossy().into_owned());
-        match self.as_mut().load(Path::new(&target), select.as_deref()) {
-            Ok(row) => {
-                let mut r = self.as_mut().rust_mut();
-                if forward {
-                    r.history_back.push(here)
-                } else {
-                    r.history_forward.push(here)
-                }
-                self.as_mut().update_history_flags();
-                row
+        if let Ok(row) = self.as_mut().load(Path::new(&target), select.as_deref()) {
+            let mut r = self.as_mut().rust_mut();
+            if forward {
+                r.history_back.push(here);
+            } else {
+                r.history_forward.push(here);
             }
-            Err(()) => {
-                // Folder gone: removed from the history
-                self.as_mut().update_history_flags();
-                -1
-            }
+            self.as_mut().update_history_flags();
+            row
+        } else {
+            // Folder gone: removed from the history
+            self.as_mut().update_history_flags();
+            -1
         }
     }
 
@@ -2533,7 +2570,7 @@ impl FolderModel {
         self.rows
             .iter()
             .position(|e| fs::starts_with(&e.name, &p))
-            .map_or(-1, |i| i as i32)
+            .map_or(-1, qt_row)
     }
 
     pub fn path_at(&self, row: i32) -> QString {
@@ -2545,7 +2582,7 @@ impl FolderModel {
         self.rows
             .iter()
             .position(|e| e.name == n)
-            .map_or(-1, |i| i as i32)
+            .map_or(-1, qt_row)
     }
 
     pub fn clear_error(mut self: Pin<&mut Self>) {
@@ -2607,7 +2644,7 @@ impl FolderModel {
             [] => return QString::default(),
             [e] => {
                 let what = if e.is_dir {
-                    let n = std::fs::read_dir(&e.path).map_or(0, |d| d.count());
+                    let n = std::fs::read_dir(&e.path).map_or(0, std::iter::Iterator::count);
                     fs::count(n)
                 } else {
                     fs::size(e.size)
@@ -2640,8 +2677,8 @@ impl FolderModel {
         QString::from(&list.join("\r\n"))
     }
 
-    fn fail(mut self: Pin<&mut Self>, msg: String) {
-        self.as_mut().rust_mut().error = QString::from(&msg);
+    fn fail(mut self: Pin<&mut Self>, msg: &str) {
+        self.as_mut().rust_mut().error = QString::from(msg);
         self.as_mut().changed();
     }
 
@@ -2673,7 +2710,7 @@ impl FolderModel {
         match name.map(|n| self.find_name(&QString::from(n))) {
             Some(r) if r >= 0 => r,
             _ if self.rows.is_empty() => -1,
-            _ => near.clamp(0, self.rows.len() as i32 - 1),
+            _ => near.clamp(0, qt_row(self.rows.len()) - 1),
         }
     }
 
@@ -2693,7 +2730,7 @@ impl FolderModel {
 
     pub fn cut(mut self: Pin<&mut Self>, paths: &QString) {
         if self.in_trash {
-            return self.fail(i18n::tr("Items in the Trash cannot be cut").into());
+            return self.fail(i18n::tr("Items in the Trash cannot be cut"));
         }
         self.as_mut().copy(paths);
         shared().clip_cut = true;
@@ -2709,10 +2746,10 @@ impl FolderModel {
 
     pub fn paste(mut self: Pin<&mut Self>) {
         if !self.results.is_empty() {
-            return self.fail(i18n::tr("Close the results first").into());
+            return self.fail(i18n::tr("Close the results first"));
         }
         if self.in_trash {
-            return self.fail(i18n::tr("Nothing can be pasted into the Trash").into());
+            return self.fail(i18n::tr("Nothing can be pasted into the Trash"));
         }
         // The system clipboard first (copied here or in another application), otherwise the internal copy
         let (items, cut) = {
@@ -2796,6 +2833,8 @@ impl FolderModel {
         }
     }
 
+    // paired names (moved/created, src/dst) read better than renamed ones; one job, its steps read in order
+    #[allow(clippy::similar_names, clippy::too_many_lines)]
     fn run_job(
         mut self: Pin<&mut Self>,
         items: Vec<String>,
@@ -2858,6 +2897,8 @@ impl FolderModel {
                     done += n;
                     if last.elapsed().as_millis() > 100 {
                         last = Instant::now();
+                        // a progress fraction: the precision of a float is plenty
+                        #[allow(clippy::cast_precision_loss)]
                         let f = done as f64 / total as f64;
                         let _ = qt.queue(move |mut m| {
                             m.as_mut().rust_mut().progress = f;
@@ -2965,7 +3006,7 @@ impl FolderModel {
             .map(|(i, p)| {
                 let path = PathBuf::from(p);
                 let name = base(p);
-                let new = ops::bulk_name(&name, path.is_dir(), mode, a, b, i, start as i64);
+                let new = ops::bulk_name(&name, path.is_dir(), mode, a, b, i, i64::from(start));
                 (path, new)
             })
             .collect();
@@ -3035,7 +3076,7 @@ impl FolderModel {
         );
         if plan.iter().any(|(_, _, ok)| !ok) {
             self.as_mut()
-                .fail(i18n::tr("Some new names are not valid or already exist").into());
+                .fail(i18n::tr("Some new names are not valid or already exist"));
             return false;
         }
         let pairs: Vec<(PathBuf, PathBuf)> = plan
@@ -3055,7 +3096,7 @@ impl FolderModel {
             }
             Err(e) => {
                 self.as_mut()
-                    .fail(i18n::trf("Cannot rename: %1", &[&fs::error(&e)]));
+                    .fail(&i18n::trf("Cannot rename: %1", &[&fs::error(&e)]));
                 false
             }
         }
@@ -3085,8 +3126,10 @@ impl FolderModel {
             self.cancel.store(true, Ordering::Relaxed);
         } else {
             let i = index - i32::from(self.busy);
-            if i >= 0 && (i as usize) < self.queue.len() {
-                self.as_mut().rust_mut().queue.remove(i as usize);
+            if let Ok(i) = usize::try_from(i)
+                && i < self.queue.len()
+            {
+                self.as_mut().rust_mut().queue.remove(i);
             }
         }
         self.as_mut().changed();
@@ -3128,7 +3171,7 @@ impl FolderModel {
         let list = paths_of(paths);
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
         let mut rows: Vec<(String, String)> = Vec::new();
         match list.as_slice() {
             [] => {}
@@ -3174,7 +3217,7 @@ impl FolderModel {
                         i18n::tr("Created").into(),
                         fs::date(
                             t.duration_since(UNIX_EPOCH)
-                                .map_or(0, |d| d.as_secs() as i64),
+                                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
                             now,
                         ),
                     ));
@@ -3234,8 +3277,8 @@ impl FolderModel {
     pub fn perm_mode(&self, path: &QString) -> i32 {
         use std::os::unix::fs::MetadataExt;
         match std::fs::symlink_metadata(path.to_string()) {
-            Ok(m) if !m.is_symlink() && m.uid() == unsafe { libc::geteuid() } => {
-                (m.mode() & 0o777) as i32
+            Ok(m) if !m.is_symlink() && m.uid() == crate::sys::euid() => {
+                i32::try_from(m.mode() & 0o777).unwrap_or(0)
             }
             _ => -1,
         }
@@ -3246,7 +3289,7 @@ impl FolderModel {
         let p = PathBuf::from(path.to_string());
         let result = std::fs::symlink_metadata(&p).and_then(|m| {
             let old = m.mode() & 0o7777;
-            let new = (old & !0o777) | (mode as u32 & 0o777);
+            let new = (old & !0o777) | (mode.cast_unsigned() & 0o777);
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(new)).map(|()| (old, new))
         });
         match result {
@@ -3255,7 +3298,7 @@ impl FolderModel {
                 QString::from(&format!("{} ({:o})", fs::permissions(new), new & 0o777))
             }
             Err(e) => {
-                self.as_mut().fail(i18n::trf(
+                self.as_mut().fail(&i18n::trf(
                     "Cannot change permissions: %1",
                     &[&fs::error(&e)],
                 ));
@@ -3328,6 +3371,8 @@ impl FolderModel {
         }
     }
 
+    // paired names (program/args) read better than renamed ones
+    #[allow(clippy::similar_names)]
     pub fn open_with(&self, id: &QString, path: &QString) {
         let (id, path) = (id.to_string(), path.to_string());
         let Some(app) = apps::desktop(&id) else {
@@ -3401,6 +3446,8 @@ impl FolderModel {
 
     // Compression or extraction in the background by fili-archive (-q: no transaction or notification), cancellable;
     // the result can be undone (trash). A password goes through the standard input of the program, never as an argument.
+    // one job, its steps read in order
+    #[allow(clippy::too_many_lines)]
     fn start_archive(
         mut self: Pin<&mut Self>,
         items: Vec<String>,
@@ -3412,10 +3459,10 @@ impl FolderModel {
             return;
         }
         if self.busy {
-            return self.fail(i18n::tr("Another operation is in progress").into());
+            return self.fail(i18n::tr("Another operation is in progress"));
         }
         if self.in_trash {
-            return self.fail(i18n::tr("Nothing can be created in the Trash").into());
+            return self.fail(i18n::tr("Nothing can be created in the Trash"));
         }
         let what = if items.len() == 1 {
             base(&items[0])
@@ -3543,7 +3590,7 @@ impl FolderModel {
                 }
                 match ok {
                     Some(true) => {
-                        created.extend(out.lines().filter(|l| !l.is_empty()).map(PathBuf::from))
+                        created.extend(out.lines().filter(|l| !l.is_empty()).map(PathBuf::from));
                     }
                     Some(false) => {
                         // "fili-archive: cannot extract “x”: the reason"
@@ -3596,7 +3643,7 @@ impl FolderModel {
     pub fn trash(mut self: Pin<&mut Self>, paths: &QString, row: i32) -> i32 {
         if self.in_trash {
             self.as_mut()
-                .fail(i18n::tr("These items are already in the Trash").into());
+                .fail(i18n::tr("These items are already in the Trash"));
             return -1;
         }
         self.as_mut().rust_mut().error = QString::default();
@@ -3618,7 +3665,7 @@ impl FolderModel {
         }
         let row = self.as_mut().settle(None, row);
         if let Some(msg) = error {
-            self.as_mut().fail(msg);
+            self.as_mut().fail(&msg);
         }
         row
     }
@@ -3643,7 +3690,7 @@ impl FolderModel {
         }
         let row = self.as_mut().settle(None, row);
         if let Some(msg) = error {
-            self.as_mut().fail(msg);
+            self.as_mut().fail(&msg);
         }
         row
     }
@@ -3660,7 +3707,7 @@ impl FolderModel {
         self.as_mut().settle(None, 0);
         if let Err(e) = result {
             self.as_mut()
-                .fail(i18n::trf("Cannot empty the Trash: %1", &[&fs::error(&e)]));
+                .fail(&i18n::trf("Cannot empty the Trash: %1", &[&fs::error(&e)]));
         }
     }
 
@@ -3669,7 +3716,7 @@ impl FolderModel {
         self.as_mut().rust_mut().error = QString::default();
         if self.in_trash {
             self.as_mut()
-                .fail(i18n::tr("Items in the Trash cannot be renamed").into());
+                .fail(i18n::tr("Items in the Trash cannot be renamed"));
             return -1;
         }
         match ops::rename(Path::new(&path), &name) {
@@ -3693,7 +3740,7 @@ impl FolderModel {
                             e.name.strip_suffix(&base(&path)).unwrap_or(""),
                             name
                         );
-                        e.path = dst.clone();
+                        e.path.clone_from(&dst);
                     }
                     self.as_mut().reload_rows();
                     self.as_mut().changed();
@@ -3701,7 +3748,7 @@ impl FolderModel {
                         .rows
                         .iter()
                         .position(|e| e.path == dst)
-                        .map_or(-1, |i| i as i32);
+                        .map_or(-1, qt_row);
                 }
                 self.as_mut().settle(Some(&name), 0)
             }
@@ -3711,7 +3758,7 @@ impl FolderModel {
                     std::io::ErrorKind::InvalidInput => i18n::tr("This name is not valid").into(),
                     _ => i18n::trf("Cannot rename “%1”: %2", &[&base(&path), &fs::error(&e)]),
                 };
-                self.as_mut().fail(msg);
+                self.as_mut().fail(&msg);
                 -1
             }
         }
@@ -3737,13 +3784,12 @@ impl FolderModel {
     ) -> i32 {
         self.as_mut().rust_mut().error = QString::default();
         if !self.results.is_empty() {
-            self.as_mut()
-                .fail(i18n::tr("Close the results first").into());
+            self.as_mut().fail(i18n::tr("Close the results first"));
             return -1;
         }
         if self.in_trash {
             self.as_mut()
-                .fail(i18n::tr("Nothing can be created in the Trash").into());
+                .fail(i18n::tr("Nothing can be created in the Trash"));
             return -1;
         }
         match make(Path::new(&self.dir)) {
@@ -3754,12 +3800,14 @@ impl FolderModel {
             }
             Err(e) => {
                 let dir = base(&self.dir);
-                self.as_mut().fail(failure(dir, fs::error(&e).to_string()));
+                self.as_mut().fail(&failure(dir, fs::error(&e)));
                 -1
             }
         }
     }
 
+    // paired names read better than renamed ones
+    #[allow(clippy::similar_names)]
     pub fn undo(mut self: Pin<&mut Self>) {
         let (u, more) = {
             let mut s = shared();
@@ -3803,7 +3851,7 @@ impl FolderModel {
         self.as_mut().reloaded();
         if let Err(e) = result {
             self.as_mut()
-                .fail(i18n::trf("Cannot undo: %1", &[&fs::error(&e)]));
+                .fail(&i18n::trf("Cannot undo: %1", &[&fs::error(&e)]));
         }
     }
 
@@ -3871,7 +3919,7 @@ impl FolderModel {
     }
 
     pub fn row_count(&self, _parent: &QModelIndex) -> i32 {
-        self.rows.len() as i32
+        qt_row(self.rows.len())
     }
 }
 
@@ -3898,7 +3946,7 @@ impl cxx_qt::Initialize for FolderModel {
         }
         self.as_mut().rust_mut().pick_filter = -1;
         self.as_mut().rust_mut().watcher = Watcher::new(move || {
-            let _ = qt.queue(|m| m.live_reload());
+            let _ = qt.queue(qobject::FolderModel::live_reload);
         });
     }
 }
@@ -3906,7 +3954,7 @@ impl cxx_qt::Initialize for FolderModel {
 fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 // Disk Usage: the tree of the last scan, and the progress of the one running
@@ -3922,6 +3970,7 @@ pub struct DiskUsageRust {
     job: Option<Arc<crate::usage::Progress>>,
 }
 
+// QML invokables: cxx-qt exposes them as methods of the object, used or not
 impl qobject::DiskUsage {
     fn scan(mut self: Pin<&mut Self>, path: &QString) {
         self.as_mut().cancel();
@@ -3952,7 +4001,7 @@ impl qobject::DiskUsage {
                 let _ = qt.queue(move |mut m| {
                     if m.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &same)) {
                         let mut r = m.as_mut().rust_mut();
-                        r.files = files.min(i32::MAX as u64) as i32;
+                        r.files = i32::try_from(files).unwrap_or(i32::MAX);
                         r.bytes = QString::from(&fs::size(bytes));
                         m.as_mut().usage_changed();
                     }
@@ -3968,7 +4017,7 @@ impl qobject::DiskUsage {
                     return;
                 }
                 let mut r = m.as_mut().rust_mut();
-                r.files = tree.files.min(i32::MAX as u64) as i32;
+                r.files = i32::try_from(tree.files).unwrap_or(i32::MAX);
                 r.bytes = QString::from(&fs::size(tree.size));
                 r.regenerable = QString::from(&fs::size(crate::usage::regenerable_total(&tree)));
                 r.tree = Some(tree);
@@ -4029,7 +4078,7 @@ impl qobject::DiskUsage {
             return;
         }
         let (files, size, regen) = (t.files, t.size, crate::usage::regenerable_total(t));
-        r.files = files.min(i32::MAX as u64) as i32;
+        r.files = i32::try_from(files).unwrap_or(i32::MAX);
         r.bytes = QString::from(&fs::size(size));
         r.regenerable = QString::from(&fs::size(regen));
         r.rev += 1;
@@ -4112,6 +4161,8 @@ fn columns_file() -> PathBuf {
     crate::state::file("columns")
 }
 
+// QML invokables: cxx-qt exposes them as methods of the object, used or not
+#[expect(clippy::unused_self)]
 impl qobject::Fili {
     pub fn theme_json(&self) -> QString {
         QString::from(&crate::config::theme_json())
@@ -4135,11 +4186,12 @@ fn read_light() -> bool {
 // Accent color (name), "default" by default
 fn read_accent() -> String {
     std::fs::read_to_string(theme_file().with_file_name("accent"))
-        .map(|t| t.trim().to_string())
-        .unwrap_or_else(|_| "default".into())
+        .map_or_else(|_| "default".into(), |t| t.trim().to_string())
 }
 
 impl cxx_qt::Initialize for Fili {
+    // startup wiring, read in order
+    #[allow(clippy::too_many_lines)]
     fn initialize(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().light = read_light();
         self.as_mut().rust_mut().accent = QString::from(&read_accent());
@@ -4163,15 +4215,10 @@ impl cxx_qt::Initialize for Fili {
         std::thread::spawn(move || {
             use std::{
                 io::{Read, Seek},
-                os::fd::AsRawFd,
+                os::fd::AsFd,
             };
             let Ok(mut file) = std::fs::File::open("/proc/self/mountinfo") else {
                 return;
-            };
-            let mut pfd = libc::pollfd {
-                fd: file.as_raw_fd(),
-                events: libc::POLLPRI,
-                revents: 0,
             };
             // The change is acknowledged by a full read of the same descriptor
             let mut table = String::new();
@@ -4182,7 +4229,7 @@ impl cxx_qt::Initialize for Fili {
             };
             ack(&mut file);
             loop {
-                if unsafe { libc::poll(&mut pfd, 1, -1) } < 0 {
+                if crate::sys::wait_for(file.as_fd(), libc::POLLPRI, -1).is_err() {
                     return;
                 }
                 // Let a burst of mounts finish, then read the table again (the change is acknowledged by the read)
@@ -4195,22 +4242,22 @@ impl cxx_qt::Initialize for Fili {
         });
         // Plugging and unplugging of devices (MTP phone...): udev rewrites its /run/udev/data database; inotify, no wake-up at rest
         let devices = self.qt_thread();
-        std::thread::spawn(move || unsafe {
-            let fd = libc::inotify_init1(libc::IN_CLOEXEC);
-            if fd < 0 {
-                return;
-            }
-            let dir = std::ffi::CString::new("/run/udev/data").unwrap();
+        std::thread::spawn(move || {
+            use std::{io::Read, os::fd::AsFd};
             let mask = libc::IN_CREATE | libc::IN_MOVED_TO | libc::IN_DELETE | libc::IN_MOVED_FROM;
-            if libc::inotify_add_watch(fd, dir.as_ptr(), mask) < 0 {
+            let Some(mut events) =
+                crate::sys::inotify(std::path::Path::new("/run/udev/data"), mask)
+            else {
                 return;
-            }
+            };
             let mut buf = [0u8; 4096];
             // Only USB devices (c189:…) and disks (b…) count: neither a battery nor a keyboard refreshes the sidebar
             let relevant = |buf: &[u8], n: usize| {
                 let (mut i, mut any) = (0, false);
                 while i + 16 <= n {
-                    let len = u32::from_ne_bytes(buf[i + 12..i + 16].try_into().unwrap()) as usize;
+                    let len = buf[i + 12..i + 16]
+                        .try_into()
+                        .map_or(n, |b| usize::try_from(u32::from_ne_bytes(b)).unwrap_or(n));
                     let name = &buf[i + 16..(i + 16 + len).min(n)];
                     any |= name.starts_with(b"c189:") || name.starts_with(b"b");
                     i += 16 + len;
@@ -4218,21 +4265,17 @@ impl cxx_qt::Initialize for Fili {
                 any
             };
             loop {
-                let n = libc::read(fd, buf.as_mut_ptr().cast(), buf.len());
-                if n <= 0 {
-                    return;
-                }
-                let mut hit = relevant(&buf, n as usize);
-                // Burst of events (a plug-in writes several): wait for calm, then read the locations again
-                let mut pfd = libc::pollfd {
-                    fd,
-                    events: libc::POLLIN,
-                    revents: 0,
+                let n = match events.read(&mut buf) {
+                    Ok(n) if n > 0 => n,
+                    _ => return,
                 };
-                while libc::poll(&mut pfd, 1, 600) > 0 {
-                    let n = libc::read(fd, buf.as_mut_ptr().cast(), buf.len());
-                    if n > 0 {
-                        hit |= relevant(&buf, n as usize);
+                let mut hit = relevant(&buf, n);
+                // Burst of events (a plug-in writes several): wait for calm, then read the locations again
+                while crate::sys::wait_for(events.as_fd(), libc::POLLIN, 600).unwrap_or(false) {
+                    if let Ok(n) = events.read(&mut buf)
+                        && n > 0
+                    {
+                        hit |= relevant(&buf, n);
                     }
                 }
                 if hit && devices.queue(|mut f| f.as_mut().places_changed()).is_err() {
@@ -4296,6 +4339,8 @@ impl cxx_qt::Initialize for Fili {
     }
 }
 
+// QML invokables: cxx-qt calls them on the object, many do not read it
+#[expect(clippy::unused_self)]
 impl Fili {
     // Commands of the assistant and network discovery: started with the window (at once, or when a spare is claimed)
     fn start_services(self: Pin<&mut Self>) {
@@ -4373,7 +4418,7 @@ impl Fili {
                     &QString::from(&proto),
                     &QString::from(&tag),
                     &QString::from(&json),
-                )
+                );
             });
         });
     }
@@ -4394,7 +4439,7 @@ impl Fili {
             let received = share_run(&["received", "15"]);
             let _ = qt.queue(move |mut f| {
                 f.as_mut()
-                    .receive_info_ready(&QString::from(&info), &QString::from(&received))
+                    .receive_info_ready(&QString::from(&info), &QString::from(&received));
             });
         });
     }
@@ -4413,7 +4458,7 @@ impl Fili {
             let received = share_run(&["received", "15"]);
             let _ = qt.queue(move |mut f| {
                 f.as_mut()
-                    .receive_info_ready(&QString::from(&info), &QString::from(&received))
+                    .receive_info_ready(&QString::from(&info), &QString::from(&received));
             });
         });
     }
@@ -4435,7 +4480,7 @@ impl Fili {
             return 0;
         }
         match crate::print::print(&files) {
-            Ok(()) => files.len() as i32,
+            Ok(()) => qt_row(files.len()),
             Err(e) => {
                 crate::logs::push(crate::logs::WARN, "print", &e.to_string());
                 0
@@ -4618,10 +4663,7 @@ impl Fili {
 
     pub fn pick_finish(&self, paths: &QString, filter: i32) {
         if let Some(p) = pick::get() {
-            let _ = std::fs::write(
-                &p.out,
-                format!("# filter {filter}\n{}\n", paths.to_string()),
-            );
+            let _ = std::fs::write(&p.out, format!("# filter {filter}\n{paths}\n"));
         }
         std::process::exit(0);
     }
@@ -4749,7 +4791,10 @@ impl Fili {
         if is_icon_name(&icon) {
             list.push((p, icon));
         }
-        let text: String = list.iter().map(|(p, i)| format!("{p}\t{i}\n")).collect();
+        let text = list.iter().fold(String::new(), |mut out, (p, i)| {
+            let _ = writeln!(out, "{p}\t{i}");
+            out
+        });
         let file = favorite_icon_file();
         if file
             .parent()
@@ -4891,7 +4936,7 @@ impl Fili {
     }
 
     pub fn logs(&self, since: i32) -> QString {
-        let (seq, entries) = crate::logs::since(since.max(0) as u64);
+        let (seq, entries) = crate::logs::since(u64::try_from(since).unwrap_or(0));
         QString::from(&serde_json::json!({ "seq": seq, "entries": entries }).to_string())
     }
 
@@ -5005,6 +5050,8 @@ impl Fili {
     }
 
     // `color` and `bright`: the accent colors ('#rrggbb') the glyphs are drawn in, normal and selected row
+    // paired names read better than renamed ones; one place section after the other, read in order
+    #[allow(clippy::similar_names, clippy::too_many_lines)]
     pub fn places(&self, color: &QString, bright: &QString) -> QString {
         let hex = |c: &QString| {
             Some(c.to_string())
@@ -5257,7 +5304,7 @@ impl Fili {
     }
 
     pub fn pid(&self) -> i32 {
-        std::process::id() as i32
+        i32::try_from(std::process::id()).unwrap_or(i32::MAX)
     }
 
     pub fn reply(&self, id: i32, text: &QString) {

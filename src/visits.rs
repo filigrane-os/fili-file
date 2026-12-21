@@ -1,8 +1,8 @@
 // Visited folders, ranked by "recent frequency" (like zoxide): each visit counts, old ones weigh less.
 // File ~/.local/state/filigrane/fili-file/visits: "count<TAB>last visit (s)<TAB>path", 200 folders at most.
 // Without Qt: tested by cargo test.
+use std::fmt::Write as _;
 use std::{
-    env,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -23,7 +23,7 @@ fn file() -> PathBuf {
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 pub fn parse(text: &str) -> Vec<Visit> {
@@ -40,9 +40,10 @@ pub fn parse(text: &str) -> Vec<Visit> {
 }
 
 pub fn format(list: &[Visit]) -> String {
-    list.iter()
-        .map(|v| format!("{}\t{}\t{}\n", v.count, v.last, v.path))
-        .collect()
+    list.iter().fold(String::new(), |mut out, v| {
+        let _ = writeln!(out, "{}\t{}\t{}", v.count, v.last, v.path);
+        out
+    })
 }
 
 // Weight: the number of visits, multiplied according to the age of the last one (hour ×4, day ×2, week ×0.5, older ×0.25)
@@ -57,7 +58,7 @@ pub fn score(v: &Visit, now: i64) -> f64 {
     } else {
         0.25
     };
-    v.count as f64 * w
+    f64::from(v.count) * w
 }
 
 pub fn bump(list: &mut Vec<Visit>, path: &str, now: i64) {

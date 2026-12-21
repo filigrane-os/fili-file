@@ -57,6 +57,12 @@ fn number(v: &str) -> (&str, &str) {
     v.split_at(at)
 }
 
+// a size typed by the user, non-negative, saturating float to int cast
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 fn size(v: &str) -> Option<(Cmp, u64)> {
     let (c, v) = comparison(v);
     let (n, unit) = number(v);
@@ -72,6 +78,8 @@ fn size(v: &str) -> Option<(Cmp, u64)> {
     Some((c.unwrap_or(Cmp::AtLeast), (n * scale as f64) as u64))
 }
 
+// date parts (y, m, d, ...)
+#[allow(clippy::many_single_char_names)]
 fn date(v: &str, now: i64) -> Option<When> {
     let day = |t: i64| {
         let (y, m, d, ..) = fs::local(t);
@@ -297,8 +305,12 @@ mod tests {
         let all: Vec<u32> = (0..1000).map(|i| (i * 7919) % 1000).collect();
         for n in [0, 1, 500, 1000, 2000] {
             let mut some = all.clone();
-            best(&mut some, n, |a, b| a.cmp(b));
-            assert_eq!(some, (0..n.min(1000) as u32).collect::<Vec<_>>(), "{n}");
+            best(&mut some, n, std::cmp::Ord::cmp);
+            assert_eq!(
+                some,
+                (0..u32::try_from(n.min(1000)).unwrap()).collect::<Vec<_>>(),
+                "{n}"
+            );
         }
     }
 

@@ -8,6 +8,8 @@ use std::path::PathBuf;
 
 const APP: &str = "fili-file";
 
+// independent user settings, one per config key
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, PartialEq)]
 pub struct Config {
     pub view: Option<String>, // "list" | "grid" | "columns"
@@ -102,7 +104,7 @@ pub fn parse(text: &str) -> Config {
                 .iter()
                 .position(|n| *n == v)
                 {
-                    c.sort = i as i32;
+                    c.sort = i32::try_from(i).unwrap_or_default();
                 }
             }
             "sort_desc" => c.sort_desc = v == "true",

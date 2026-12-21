@@ -97,7 +97,7 @@ pub fn parse_index(text: &str) -> Index {
     let Some((_, head)) = sections.iter().find(|(n, _)| n == "Icon Theme") else {
         return index;
     };
-    index.keys = head.clone();
+    index.keys.clone_from(head);
     let list = |k: &str| -> Vec<String> {
         head.get(k)
             .map(|v| {
@@ -161,7 +161,10 @@ impl Themes {
 
     // index.theme of the first directory that has the theme
     fn index(&self, theme: &str) -> Option<Arc<Index>> {
-        let mut cache = self.indexes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self
+            .indexes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         cache
             .entry(theme.to_string())
             .or_insert_with(|| {

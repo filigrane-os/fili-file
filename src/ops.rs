@@ -1,10 +1,11 @@
 // File operations: copy, move, rename, new folder, freedesktop trash. Without Qt: tested
 // by cargo test. Never overwrites: a taken name gets a suffix ("name copy", "name copy 2").
 use crate::i18n::tr;
+use std::fmt::Write as _;
 use std::{
     fs,
     io::{self, Read, Write},
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -229,7 +230,10 @@ pub fn bulk_name(
         "replace" if !a.is_empty() => stem.replace(a, b),
         "number" => {
             let width = b.trim().parse::<usize>().unwrap_or(0).min(12);
-            let n = format!("{:0width$}", start + index as i64);
+            let n = format!(
+                "{:0width$}",
+                start + i64::try_from(index).unwrap_or(i64::MAX)
+            );
             let pattern = if a.is_empty() { "{name}" } else { a };
             pattern.replace("{name}", stem).replace("{n}", &n)
         }
@@ -301,9 +305,7 @@ fn home() -> PathBuf {
 }
 
 fn data_home() -> PathBuf {
-    std::env::var("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home().join(".local/share"))
+    std::env::var("XDG_DATA_HOME").map_or_else(|_| home().join(".local/share"), PathBuf::from)
 }
 
 // Personal trash: base folder (files/ and info/)
@@ -326,22 +328,19 @@ pub fn mount_unescape(s: &str) -> PathBuf {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        let octal = (b[i] == b'\\' && i + 3 < b.len() + 0)
+        let octal = (b[i] == b'\\' && i + 3 < b.len())
             .then(|| {
                 std::str::from_utf8(&b[i + 1..i + 4])
                     .ok()
                     .and_then(|o| u8::from_str_radix(o, 8).ok())
             })
             .flatten();
-        match octal {
-            Some(c) => {
-                out.push(c);
-                i += 4;
-            }
-            None => {
-                out.push(b[i]);
-                i += 1;
-            }
+        if let Some(c) = octal {
+            out.push(c);
+            i += 4;
+        } else {
+            out.push(b[i]);
+            i += 1;
         }
     }
     PathBuf::from(String::from_utf8_lossy(&out).into_owned())
@@ -391,7 +390,7 @@ pub fn volume_trashes() -> Vec<PathBuf> {
         .or_else(|_| fs::metadata(data_home()))
         .map(|m| m.dev())
         .ok();
-    volume_trashes_in(&mount_points(&mounts), unsafe { libc::getuid() }, home_dev)
+    volume_trashes_in(&mount_points(&mounts), crate::sys::uid(), home_dev)
 }
 
 // The trash of the user then those of the other volumes: what the Trash view gathers
@@ -432,7 +431,7 @@ fn trash_for(p: &Path) -> io::Result<(PathBuf, Option<PathBuf>)> {
         return Ok((home_trash, None));
     }
     let top = topdir(parent);
-    let base = top.join(format!(".Trash-{}", unsafe { libc::getuid() }));
+    let base = top.join(format!(".Trash-{}", crate::sys::uid()));
     Ok((base, Some(top)))
 }
 
@@ -442,14 +441,18 @@ pub fn encode(path: &str) -> String {
         if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
             o.push(b as char);
         } else {
-            o.push_str(&format!("%{b:02X}"));
+            let _ = write!(o, "%{b:02X}");
         }
     }
     o
 }
 
 pub fn decode(s: &str) -> String {
-    let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let hex = |c: u8| {
+        char::from(c)
+            .to_digit(16)
+            .and_then(|d| u8::try_from(d).ok())
+    };
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -473,17 +476,11 @@ pub fn decode(s: &str) -> String {
 fn now_iso() -> String {
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs()) as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&t, &mut tm) };
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    let tm = crate::sys::local_time(t);
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
+        tm.year, tm.month, tm.day, tm.hour, tm.minute, tm.second
     )
 }
 
@@ -626,13 +623,13 @@ mod tests {
             vec![vol.join(".Trash-1234")]
         );
         assert_eq!(
-            volume_trashes_in(&[vol.clone()], 99, None),
+            volume_trashes_in(std::slice::from_ref(&vol), 99, None),
             Vec::<PathBuf>::new()
         );
         // The volume of the home folder is excluded (its trash is the user's)
         let dev = fs::metadata(&vol).unwrap().dev();
         assert_eq!(
-            volume_trashes_in(&[vol.clone()], 1234, Some(dev)),
+            volume_trashes_in(std::slice::from_ref(&vol), 1234, Some(dev)),
             Vec::<PathBuf>::new()
         );
     }
@@ -650,7 +647,7 @@ mod tests {
 
     #[test]
     fn unique_names() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         let d = tmp("unique");
         fs::write(d.join("a.txt"), "x").unwrap();
         fs::create_dir(d.join("v1.2")).unwrap();
@@ -721,7 +718,7 @@ mod tests {
 
     #[test]
     fn copy_to_and_move_to_use_the_exact_path() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         let d = tmp("exact");
         fs::create_dir_all(d.join("a")).unwrap();
         fs::create_dir_all(d.join("b")).unwrap();
@@ -755,7 +752,7 @@ mod tests {
 
     #[test]
     fn copies_a_tree_without_overwriting() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         let d = tmp("copy");
         fs::create_dir_all(d.join("src/sub")).unwrap();
         fs::write(d.join("src/sub/f"), "hello").unwrap();
@@ -778,7 +775,7 @@ mod tests {
 
     #[test]
     fn cancel_removes_the_partial_copy() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         let d = tmp("cancel");
         fs::write(d.join("big"), vec![0u8; 3 << 20]).unwrap();
         let e = copy_into(&d.join("big"), &d, &mut |_| false).unwrap_err();
@@ -789,7 +786,7 @@ mod tests {
 
     #[test]
     fn moves_and_renames() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         let d = tmp("move");
         fs::create_dir(d.join("to")).unwrap();
         fs::write(d.join("f"), "1").unwrap();
@@ -812,10 +809,10 @@ mod tests {
 
     #[test]
     fn trash_and_restore() {
-        unsafe { std::env::set_var("FILI_LANG", "en") };
+        crate::sys::set_env("FILI_LANG", Some("en".as_ref()));
         let d = tmp("trash");
         let data = d.join("data");
-        unsafe { std::env::set_var("XDG_DATA_HOME", &data) };
+        crate::sys::set_env("XDG_DATA_HOME", Some(data.as_os_str()));
         let work = d.join("work dir");
         fs::create_dir(&work).unwrap();
         fs::write(work.join("é a.txt"), "1").unwrap();
@@ -849,7 +846,7 @@ mod tests {
                     .next()
                     .is_none()
         );
-        unsafe { std::env::remove_var("XDG_DATA_HOME") };
+        crate::sys::set_env("XDG_DATA_HOME", None);
         fs::remove_dir_all(&d).unwrap();
     }
 

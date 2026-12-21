@@ -48,7 +48,7 @@ pub fn find(name: &str) -> Option<PathBuf> {
     let mut cache = CACHE
         .get_or_init(Default::default)
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     cache
         .entry(name.to_string())
         .or_insert_with(|| {
@@ -97,7 +97,7 @@ pub fn terminal_exec(program: &Path, cmd: Vec<String>) -> Vec<String> {
         _ => &["-e"],
     };
     std::iter::once(program.to_string_lossy().into_owned())
-        .chain(head.iter().map(|s| s.to_string()))
+        .chain(head.iter().map(std::string::ToString::to_string))
         .chain(cmd)
         .collect()
 }
@@ -154,7 +154,7 @@ mod tests {
             search("beta", &path, std::slice::from_ref(&b)),
             Some(b.join("beta"))
         );
-        assert_eq!(search("gamma", &path, &[b.clone()]), None);
+        assert_eq!(search("gamma", &path, std::slice::from_ref(&b)), None);
         let _ = (fs::remove_dir_all(a), fs::remove_dir_all(b));
     }
 

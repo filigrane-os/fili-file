@@ -5,6 +5,7 @@
 // kind that fills it most. Folders a program makes again by itself (caches, node_modules, Rust target, Python
 // virtual environments...) are marked "can be regenerated": they are the first ones to clear.
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -133,7 +134,6 @@ impl Node {
     }
     /// Removes the item at a relative path (moved to the trash) and takes its size off its parents; true if found
     pub fn remove(&mut self, rel: &str) -> bool {
-        let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
         fn go(n: &mut Node, parts: &[&str]) -> Option<(u64, u64, [u64; 7])> {
             let (first, rest) = parts.split_first()?;
             let i = n.children.iter().position(|c| c.name == *first)?;
@@ -150,6 +150,7 @@ impl Node {
             }
             Some(gone)
         }
+        let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
         go(self, &parts).is_some()
     }
 }
@@ -247,9 +248,8 @@ fn add(parent: &mut Node, child: Node) {
 pub fn scan(root: &Path, progress: &Progress) -> Node {
     let name = root
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "/".into());
-    let dev = fs::metadata(root).map(|m| m.dev()).unwrap_or(0);
+        .map_or_else(|| "/".into(), |n| n.to_string_lossy().into_owned());
+    let dev = fs::metadata(root).map_or(0, |m| m.dev());
     let ctx = Ctx {
         dev,
         seen: Mutex::new(HashSet::new()),
@@ -323,6 +323,8 @@ pub struct Rect {
 
 /// Squarified treemap (Bruls, Huizing, van Wijk): sizes sorted biggest first, laid out in rows along the short side so
 /// that the rectangles stay close to squares. Returns one rectangle per size, in the same order.
+// geometry of the treemap (x, y, w, h)
+#[allow(clippy::many_single_char_names)]
 pub fn squarify(sizes: &[f64], area: Rect) -> Vec<Rect> {
     let mut out = Vec::with_capacity(sizes.len());
     let total: f64 = sizes.iter().sum();
@@ -403,7 +405,9 @@ fn esc(s: &str) -> String {
         match c {
             '"' => o.push_str("\\\""),
             '\\' => o.push_str("\\\\"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(o, "\\u{:04x}", u32::from(c));
+            }
             c => o.push(c),
         }
     }
@@ -413,6 +417,8 @@ fn esc(s: &str) -> String {
 /// The items of one level as JSON, laid out in w x h: the biggest ones (at most `max`, and none under 0.1 % of the
 /// level), the rest gathered in one "smaller items" tile. Each item: name, path (relative to the scan root), size,
 /// size text, files, dir, regen, kind, x, y, w, h.
+// sizes shown as proportions: float precision is plenty
+#[allow(clippy::cast_precision_loss)]
 pub fn level_json(
     root: &Node,
     rel: &str,
@@ -467,7 +473,8 @@ pub fn level_json(
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "{{\"name\":\"{}\",\"path\":\"{}\",\"size\":{},\"sizeText\":\"{}\",\"files\":{},\"dir\":{},\"regen\":{},\"kind\":\"{}\",\"x\":{:.1},\"y\":{:.1},\"w\":{:.1},\"h\":{:.1}}}",
             esc(&c.name),
             esc(&path),
@@ -481,7 +488,7 @@ pub fn level_json(
             r.y,
             r.w,
             r.h
-        ));
+        );
     }
     if rest_size > 0 {
         let r = rects[rects.len() - 1];
@@ -489,7 +496,8 @@ pub fn level_json(
         if out.len() > 1 {
             out.push(',');
         }
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "{{\"name\":\"\",\"rest\":{},\"path\":\"\",\"size\":{},\"sizeText\":\"{}\",\"files\":{},\"dir\":false,\"regen\":false,\"kind\":\"other\",\"x\":{:.1},\"y\":{:.1},\"w\":{:.1},\"h\":{:.1}}}",
             rest.len(),
             rest_size,
@@ -499,7 +507,7 @@ pub fn level_json(
             r.y,
             r.w,
             r.h
-        ));
+        );
     }
     out.push(']');
     out

@@ -69,7 +69,9 @@ fn lookup(name: &str, size: u32) -> Option<String> {
 fn find(names: &[&str]) -> String {
     static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for name in names {
         if let Some(url) = cache.get(*name) {
             if !url.is_empty() {
@@ -152,7 +154,7 @@ fn recolored(path: &str, color: &str) -> String {
             return format!("file://{path}");
         };
         if fs::create_dir_all(&dir)
-            .and_then(|_| fs::write(&out, recolor_svg(&svg, color)))
+            .and_then(|()| fs::write(&out, recolor_svg(&svg, color)))
             .is_err()
         {
             return format!("file://{path}");
@@ -164,6 +166,8 @@ fn recolored(path: &str, color: &str) -> String {
 // Sidebar glyph recolored to `color` ("#rrggbb"): software rendering (QT_QUICK_BACKEND=software, the Filigrane session) draws no
 // shader effect, so the tint is in the file itself, not a MultiEffect. In order: the theme's filled glyphs (X-Fili-GlyphDir),
 // its "<name>-symbolic" icons ("folder" when the name has none), else the plain icon as it is.
+// icon theme file names are lowercase
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
 pub fn symbolic(name: &str, color: &str) -> String {
     let base = if name == "user-trash-full" {
         "user-trash"
@@ -217,7 +221,9 @@ pub fn kind(name: &str, is_dir: bool) -> String {
     }
     if let Some(t) = mime_type(name) {
         static CACHE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-        let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = CACHE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let cache = guard.get_or_insert_with(HashMap::new);
         return cache
             .entry(t.clone())
@@ -296,20 +302,20 @@ pub fn file(e: &Entry) -> String {
 
 // Folder "folder-blue*" (two flat colors, #5294e2 in front and #4877b1 behind) recolored to the accent: copy in the
 // tint cache, named after the icon and the color. Any other icon is returned as it is.
+// icon theme file names are lowercase
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
 pub fn tint(url: &str, accent: &str, light: bool) -> String {
     // A theme can ship a variant for the light mode next to an icon, "<name>-light.svg" (an icon drawn for a dark
     // background would be nearly invisible on a light one)
-    if light {
-        if let Some(variant) = url
+    if light
+        && let Some(variant) = url
             .strip_prefix("file://")
             .and_then(|p| p.strip_suffix(".svg"))
             .filter(|p| !p.ends_with("-light"))
             .map(|p| format!("{p}-light.svg"))
-        {
-            if Path::new(&variant).exists() {
-                return format!("file://{variant}");
-            }
-        }
+        && Path::new(&variant).exists()
+    {
+        return format!("file://{variant}");
     }
     // The default accent is sand in dark mode and slate in light mode
     // (the reference theme's own accent: another theme's default, luxe's gold for one, is recoloured instead)
@@ -374,7 +380,7 @@ pub fn tint(url: &str, accent: &str, light: bool) -> String {
         };
         let svg = svg.replace("#5294e2", front).replace("#4877b1", &back);
         if fs::create_dir_all(&dir)
-            .and_then(|_| fs::write(&out, svg))
+            .and_then(|()| fs::write(&out, svg))
             .is_err()
         {
             return url.to_string();

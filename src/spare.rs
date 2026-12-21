@@ -266,12 +266,13 @@ fn spawn(delay: u64) {
 pub fn wait_delay() {
     if let Some(s) = env::var(DELAY_ENV).ok().and_then(|v| v.parse::<u64>().ok()) {
         std::thread::sleep(Duration::from_secs(s));
-        unsafe { env::remove_var(DELAY_ENV) };
+        crate::sys::set_env(DELAY_ENV, None);
     }
 }
 
 // In the spare, before Qt: takes the socket. None if a spare already lives (this one has nothing to do).
 pub fn bind() -> Option<UnixListener> {
+    use std::os::unix::fs::PermissionsExt;
     let sock = socket()?;
     if sock.exists() {
         if UnixStream::connect(&sock).is_ok() {
@@ -280,7 +281,6 @@ pub fn bind() -> Option<UnixListener> {
         let _ = fs::remove_file(&sock);
     }
     let l = UnixListener::bind(&sock).ok()?;
-    use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(&sock, fs::Permissions::from_mode(0o600));
     let _ = EXE_ID.set(exe_id());
     Some(l)
@@ -310,10 +310,10 @@ pub fn serve(listener: UnixListener, on_claim: impl Fn() + Send + 'static) {
                     }
                     for k in LAUNCH_ENV {
                         match msg.env.iter().find(|(n, _)| n == k) {
-                            Some((_, v)) => unsafe { env::set_var(k, v) },
-                            None if k.starts_with("XDG_ACT") || k.starts_with("DESKTOP_") => unsafe {
-                                env::remove_var(k)
-                            },
+                            Some((_, v)) => crate::sys::set_env(k, Some(v.as_ref())),
+                            None if k.starts_with("XDG_ACT") || k.starts_with("DESKTOP_") => {
+                                crate::sys::set_env(k, None);
+                            }
                             None => {}
                         }
                     }
@@ -347,7 +347,7 @@ mod tests {
     use super::*;
 
     fn a(l: &[&str]) -> Vec<String> {
-        l.iter().map(|s| s.to_string()).collect()
+        l.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]
@@ -404,11 +404,11 @@ mod tests {
 
     #[test]
     fn socket_is_private_and_single() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("fili-spare-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         // The only test touching the environment
-        unsafe { env::set_var("XDG_RUNTIME_DIR", &dir) };
-        use std::os::unix::fs::PermissionsExt;
+        crate::sys::set_env("XDG_RUNTIME_DIR", Some(dir.as_os_str()));
         let first = bind().expect("first spare takes the socket");
         let mode = |p: PathBuf| fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(dir.join("fili")), 0o700);

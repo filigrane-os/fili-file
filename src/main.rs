@@ -7,6 +7,10 @@ mod about;
 mod appearance;
 mod apps;
 mod archive;
+// The cxx-qt bridge: its generated glue is unsafe by nature (cxx-qt-build accepts no attribute on the bridge itself, hence
+// on the module); the hand-written code only calls the model's begin/end notifications, each with a SAFETY comment.
+// The generated constructor returns a Box.
+#[allow(unsafe_code, clippy::unnecessary_box_returns)]
 mod bridge;
 mod config;
 mod context;
@@ -32,6 +36,9 @@ mod visits;
 mod volumes;
 mod watch;
 mod window;
+// The FFI calls without a safe wrapper (libc, a Qt symbol): the only unsafe code outside the cxx-qt bridge
+#[allow(unsafe_code)]
+mod sys;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
@@ -178,6 +185,8 @@ mod tests {
     // A function the QML calls on Fili or folder but that is not exposed (#[qinvokable]) is a run-time TypeError that no
     // other test sees: the button just does nothing
     #[test]
+    // paired names read better than renamed ones
+    #[allow(clippy::similar_names)]
     fn every_function_called_by_the_qml_is_exposed() {
         let bridge = read("src/bridge.rs");
         let lines: Vec<&str> = bridge.lines().map(str::trim).collect();
@@ -204,12 +213,12 @@ mod tests {
                 let mut up = false;
                 for c in rust.chars() {
                     if c == '_' {
-                        up = true
+                        up = true;
                     } else if up {
                         out.extend(c.to_uppercase());
-                        up = false
+                        up = false;
                     } else {
-                        out.push(c)
+                        out.push(c);
                     }
                 }
                 out
@@ -217,7 +226,7 @@ mod tests {
             let ok = attrs
                 .iter()
                 .any(|a| *a == "#[qinvokable]" || a.starts_with("#[qsignal"));
-            exposed.insert(cxx.map(String::from).unwrap_or(camel), ok);
+            exposed.insert(cxx.map_or(camel, String::from), ok);
         }
         for entry in fs::read_dir(format!("{}/qml", env!("CARGO_MANIFEST_DIR"))).unwrap() {
             let path = entry.unwrap().path();
@@ -228,13 +237,13 @@ mod tests {
                         .chars()
                         .take_while(|c| c.is_alphanumeric() || *c == '_')
                         .collect();
-                    if text[i + obj.len() + name.len()..].starts_with('(') {
-                        if let Some(false) = exposed.get(&name) {
-                            panic!(
-                                "{}: {obj}{name}() is called but not exposed to QML (missing #[qinvokable])",
-                                path.display()
-                            );
-                        }
+                    if text[i + obj.len() + name.len()..].starts_with('(')
+                        && let Some(false) = exposed.get(&name)
+                    {
+                        panic!(
+                            "{}: {obj}{name}() is called but not exposed to QML (missing #[qinvokable])",
+                            path.display()
+                        );
                     }
                 }
             }

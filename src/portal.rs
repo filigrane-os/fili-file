@@ -1,6 +1,8 @@
 // xdg-desktop-portal backend for org.freedesktop.impl.portal.FileChooser (fili-file --portal): the D-Bus service
 // is started on demand (dbus-1/services), answers the Open and Save requests of applications (Chrome...) by
 // starting fili-file in chooser mode (pick.rs) and the FileManager1 requests (Show in folder), then exits after two minutes without a request.
+// zbus's #[interface] generated code reads the D-Bus arguments the methods leave unused (`_name`)
+#![allow(clippy::used_underscore_binding)]
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -96,9 +98,7 @@ fn pick(kind: &str, title: &str, o: &Options) -> Reply {
     let Ok(exe) = std::env::current_exe() else {
         return cancelled;
     };
-    let dir = std::env::var("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir());
+    let dir = std::env::var("XDG_RUNTIME_DIR").map_or_else(|_| std::env::temp_dir(), PathBuf::from);
     let out = dir.join(format!(
         "fili-file-pick-{}-{}.txt",
         std::process::id(),
@@ -198,6 +198,8 @@ fn pick(kind: &str, title: &str, o: &Options) -> Reply {
 
 struct Chooser;
 
+// D-Bus methods: zbus fixes their signature (&self, owned arguments)
+#[allow(clippy::unused_self, clippy::needless_pass_by_value)]
 #[interface(name = "org.freedesktop.impl.portal.FileChooser")]
 impl Chooser {
     #[zbus(property)]
@@ -243,7 +245,7 @@ impl Chooser {
 struct FileManager;
 
 impl FileManager {
-    fn launch(&self, uris: &[String], extra: &[&str]) {
+    fn launch(uris: &[String], extra: &[&str]) {
         let Ok(exe) = std::env::current_exe() else {
             return;
         };
@@ -263,19 +265,21 @@ impl FileManager {
     }
 }
 
+// D-Bus methods: zbus fixes their signature (&self, owned arguments)
+#[allow(clippy::unused_self, clippy::needless_pass_by_value)]
 #[interface(name = "org.freedesktop.FileManager1")]
 impl FileManager {
     // A file: its folder opens with it selected
     fn show_items(&self, uris: Vec<String>, _startup_id: &str) {
-        self.launch(&uris, &[]);
+        Self::launch(&uris, &[]);
     }
 
     fn show_folders(&self, uris: Vec<String>, _startup_id: &str) {
-        self.launch(&uris, &[]);
+        Self::launch(&uris, &[]);
     }
 
     fn show_item_properties(&self, uris: Vec<String>, _startup_id: &str) {
-        self.launch(&uris, &["--info"]);
+        Self::launch(&uris, &["--info"]);
     }
 }
 
