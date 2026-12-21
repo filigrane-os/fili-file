@@ -55,7 +55,7 @@ pub fn find(name: &str) -> Option<PathBuf> {
             let home = std::env::var("HOME").unwrap_or_default();
             search(
                 name,
-                &std::env::var("PATH").unwrap_or_default(),
+                &crate::spare::var("PATH").unwrap_or_default(),
                 &[PathBuf::from(format!("{home}/.local/bin"))],
             )
         })
@@ -74,8 +74,7 @@ pub fn archive_available() -> bool {
 
 // Program to run for a terminal window: $TERMINAL, xdg-terminal-exec, then the first known terminal that is installed
 pub fn terminal() -> Option<PathBuf> {
-    let from_env = std::env::var("TERMINAL")
-        .ok()
+    let from_env = crate::spare::var("TERMINAL")
         .filter(|t| !t.is_empty())
         .and_then(|t| find(&t));
     from_env
