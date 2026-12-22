@@ -1,0 +1,26 @@
+# Casier in Réglages (fili-settings): how it starts. Format: "Settings" in docs/api.md of the distribution; checked by
+# scripts/fili-settings-lint (make check).
+v = 1
+name = "Casier"
+icon = "folder"
+category = "applications"
+keywords = ["files", "file manager", "folders", "startup"]
+keywords_fr = ["fichiers", "gestionnaire de fichiers", "dossiers", "démarrage"]
+program = "fili-file"
+
+[[row]]
+kind = "note"
+note = "Casier is the file manager (fili-file). Choose how it starts."
+note_fr = "Casier est le gestionnaire de fichiers (fili-file). Choisissez comment il démarre."
+
+[[row]]
+id = "spare"
+kind = "switch"
+section = "Startup"
+section_fr = "Démarrage"
+label = "Open instantly"
+label_fr = "Ouvrir instantanément"
+note = "Keeps a copy of Casier loaded in the background, so that its window appears in about 0.2 s instead of 0.4 s. It uses about 35 MB of memory, as long as it is on; a new copy loads each time you open Casier. Off: nothing runs while Casier is closed."
+note_fr = "Garde une copie de Casier chargée en arrière-plan : sa fenêtre apparaît en 0,2 s environ au lieu de 0,4 s. Elle occupe environ 35 Mo de mémoire tant que l'option est active ; une nouvelle copie se charge à chaque ouverture de Casier. Désactivé : rien ne tourne quand Casier est fermé."
+get = "fili-file spare status"
+set = "fili-file spare %v"
