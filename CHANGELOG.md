@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.34.0
+
+- Its pane in Réglages: `shell/settings/casier.toml`, installed in `/usr/share/filigrane/shell/settings/`, replaces the
+  Casier section of the shell's own settings page.
+- Views for Disposition: the ctl catalog declares the views the window can open on (`fili-arrange 'Name:view'`).
+- Save picker: the proposed name is focused and selected when the picker opens, and kept when a folder loads or refreshes.
+- Resident mode: a claimed spare window no longer writes its environment while Qt runs (a race in glibc); the launch's
+  variables are kept aside and read from there.
+- Rust rules: clippy pedantic in `make check`, unsafe code only in `src/sys.rs` and the Qt bridge, owned file
+  descriptors (the udev watcher no longer leaks one), checked integer conversions.
+- fili-ui 0.42.1.
+
 ## 1.33.1
 
 - Closing the icon picker gives the focus back to the file list (it logged a QML error and left the focus nowhere).
