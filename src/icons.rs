@@ -304,7 +304,16 @@ pub fn file(e: &Entry) -> String {
     find(&names)
 }
 
-// Folder "folder-blue*" (two flat colors, #5294e2 in front and #4877b1 behind) recolored to the accent: copy in the
+// The two flat colors of a "folder-blue*" drawing, front and back: Paper's, then Nordic's (Filigrane-Icons)
+const FOLDER_BLUES: [(&str, &str); 2] = [("#5294e2", "#4877b1"), ("#5e81ac", "#456487")];
+
+fn tint_folder(svg: &str, front: &str, back: &str) -> String {
+    FOLDER_BLUES.iter().fold(svg.to_string(), |s, (f, b)| {
+        s.replace(f, front).replace(b, back)
+    })
+}
+
+// Folder "folder-blue*" (two flat colors, FOLDER_BLUES) recolored to the accent: copy in the
 // tint cache, named after the icon and the color. Any other icon is returned as it is.
 // icon theme file names are lowercase
 #[allow(clippy::case_sensitive_file_extension_comparisons)]
@@ -372,7 +381,8 @@ pub fn tint(url: &str, accent: &str, light: bool) -> String {
         return url.to_string();
     };
     let out = format!(
-        "{dir}/{}-{}.svg",
+        // "folder": not the name of the copies made before Nordic's blues were known, left blue
+        "{dir}/{}-folder-{}.svg",
         &front[1..],
         path.trim_start_matches('/')
             .replace('/', "_")
@@ -382,7 +392,7 @@ pub fn tint(url: &str, accent: &str, light: bool) -> String {
         let Ok(svg) = fs::read_to_string(path) else {
             return url.to_string();
         };
-        let svg = svg.replace("#5294e2", front).replace("#4877b1", &back);
+        let svg = tint_folder(&svg, front, &back);
         if fs::create_dir_all(&dir)
             .and_then(|()| fs::write(&out, svg))
             .is_err()
@@ -396,6 +406,19 @@ pub fn tint(url: &str, accent: &str, light: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Whatever icon theme draws it, a folder takes the accent of a theme that has no folder of its own
+    #[test]
+    fn folders_of_both_icon_themes_take_the_accent() {
+        for (front, back) in FOLDER_BLUES {
+            let svg =
+                format!("<path fill=\"{back}\"/><path fill=\"{front}\"/><path fill=\"#fff\"/>");
+            assert_eq!(
+                tint_folder(&svg, "#ff6f68", "#d85e58"),
+                "<path fill=\"#d85e58\"/><path fill=\"#ff6f68\"/><path fill=\"#fff\"/>"
+            );
+        }
+    }
 
     #[test]
     fn recolor_replaces_hex_colors_only() {

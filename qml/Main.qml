@@ -590,8 +590,9 @@ ApplicationWindow {
         if (!t || picking)
             return;
         menuTab = t;
-        menuAt = Qt.point(x, y);
-        menu.open(x, y, [
+        const p = menu.mapFromItem(null, x, y);
+        menuAt = p;
+        menu.open(p.x, p.y, [
             { id: "tab:pin", label: t.pinned ? Fili.tr("Unpin Tab") : Fili.tr("Pin Tab") },
             // A pinned tab is only its icon: the folder's icon, the user's choice
             { id: "tab:icon", label: Fili.tr("Change Icon…"), enabled: t.pinned && tabPath(i) !== "" },
@@ -603,6 +604,7 @@ ApplicationWindow {
     }
     property var menuTab: null
     // Where the last tab or place menu opened: the icon picker opens there
+    // In the menu's coordinates: a theme may inset the content of the window ([decor] window_top, window_frame)
     property point menuAt: Qt.point(0, 0)
     // The icon of a folder (a favorite, a pinned tab): every icon of the kit, searched in a grid
     function openIconPicker(path, x, y) {
@@ -1336,7 +1338,8 @@ ApplicationWindow {
     property string menuPath: ""
     function openPathMenu(path, x, y, crumb, removable, frequent) {
         menuPath = path;
-        menuAt = Qt.point(x, y);
+        const p = menu.mapFromItem(null, x, y);
+        menuAt = p;
         const list = [{ id: "gopath", label: Fili.tr("Open") }, { separator: true }];
         if (removable)
             list.push({ id: "remfav", label: Fili.tr("Remove from Favorites") });
@@ -1351,7 +1354,7 @@ ApplicationWindow {
         // The "Trash" place of the sidebar: empty it without entering it
         if (path === Fili.trashPath() && !crumb)
             list.push({ separator: true }, { id: "empty", label: Fili.tr("Empty Trash"), enabled: trashFull });
-        menu.open(x, y, list);
+        menu.open(p.x, p.y, list);
     }
     function menuAction(id) {
         if (id.startsWith("tab:")) {
@@ -1944,11 +1947,11 @@ ApplicationWindow {
                     onDropped: (urls, dest, copy) => paneModel.dropItems(urls, dest, copy)
                     onContext: (x, y) => {
                         fp.activate();
-                        win.openMenu(paneFiles.mapToItem(null, x, y));
+                        win.openMenu(paneFiles.mapToItem(menu, x, y));
                     }
                     onHeaderContext: (x, y, key) => {
                         fp.activate();
-                        win.openColumnsMenu(paneFiles.mapToItem(null, x, y), key);
+                        win.openColumnsMenu(paneFiles.mapToItem(menu, x, y), key);
                     }
                 }
             }
@@ -1980,7 +1983,8 @@ ApplicationWindow {
         view: win.tab
         dragging: win.paneDrag !== null
         target: win.dropAt
-        point: win.dragPoint
+        // The label is drawn in the content of the window
+        point: win.contentItem.mapFromItem(null, win.dragPoint.x, win.dragPoint.y)
         band: !tabBar.visible && win.tab !== null && win.tab.leaves.length > 1
         bandText: Fili.tr("New Tab")
         label: !win.paneDrag ? "" : win.dropAt && win.dropAt.kind === "window" ? Fili.tr("New Window")
