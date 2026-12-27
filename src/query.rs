@@ -1,5 +1,6 @@
 // What is typed in the search field: words for the fuzzy match, and filters on the type, the size and the date of change.
-//   type:image|video|audio|text|pdf|doc|archive|folder, or an extension (type:rs); several are alternatives
+//   type:image|video|audio|text|pdf|doc|archive|folder, or an extension (type:rs); several (type:gif,jpg) are
+//   alternatives, the plural and a space after the colon are accepted (type: videos)
 //   size:>10M, size:<=500k, size:1G (at least); files only
 //   modified:today|yesterday|week|month|year, modified:<7d (within), modified:>1y (older), modified:2026-12(-07)
 // French spellings work too (taille:, modifié:, dossier, hier, semaine, 7j...). A filter still being typed, or with a
@@ -122,22 +123,48 @@ fn date(v: &str, now: i64) -> Option<When> {
     })
 }
 
+// The words of the search text, a type filter written with spaces ("type: gif, jpg") made into one
+fn tokens(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut open = false;
+    for word in text.split_whitespace() {
+        match out.last_mut() {
+            Some(last) if (open || word.starts_with(',')) && !word.contains(':') => {
+                last.push_str(word);
+            }
+            _ => out.push(word.to_string()),
+        }
+        open = out.last().is_some_and(|t| {
+            t.split_once(':').is_some_and(|(k, v)| {
+                matches!(
+                    k.chars().map(fs::fold).collect::<String>().as_str(),
+                    "type" | "kind"
+                ) && (v.is_empty() || v.ends_with(','))
+            })
+        });
+    }
+    out
+}
+
 impl Query {
     pub fn parse(text: &str, now: i64) -> Query {
         let mut q = Query::default();
         let mut words = Vec::new();
-        for word in text.split_whitespace() {
+        let tokens = tokens(text);
+        for word in &tokens {
+            let word = word.as_str();
             let Some((key, value)) = word.split_once(':') else {
                 words.push(word);
                 continue;
             };
             let value: String = value.chars().map(fs::fold).collect();
             match key.chars().map(fs::fold).collect::<String>().as_str() {
-                "type" | "kind" => {
-                    if !value.is_empty() {
-                        q.types.push(value.trim_start_matches('.').to_string());
-                    }
-                }
+                "type" | "kind" => q.types.extend(
+                    value
+                        .split(',')
+                        .map(|v| v.trim_start_matches('.').to_string())
+                        .filter(|v| !v.is_empty()),
+                ),
                 "size" | "taille" => q.sizes.extend(size(&value)),
                 "modified" | "modifie" => q.dates.extend(date(&value, now)),
                 // Any other colon is part of a name
@@ -202,12 +229,10 @@ pub fn with_filter(text: &str, filter: &str) -> String {
         }
     };
     let new = key(filter);
-    let mut words: Vec<&str> = text
-        .split_whitespace()
-        .filter(|w| new.is_none() || key(w) != new)
-        .collect();
+    let mut words = tokens(text);
+    words.retain(|w| new.is_none() || key(w) != new);
     if !filter.ends_with(':') {
-        words.push(filter);
+        words.push(filter.to_string());
     }
     words.join(" ")
 }
@@ -223,7 +248,10 @@ pub fn best<T>(items: &mut Vec<T>, n: usize, mut cmp: impl FnMut(&T, &T) -> std:
 }
 
 fn is_type(e: &fs::Entry, wanted: &str) -> bool {
-    if matches!(wanted, "folder" | "dossier" | "dir") {
+    if matches!(
+        wanted,
+        "folder" | "folders" | "dossier" | "dossiers" | "dir"
+    ) {
         return e.is_dir;
     }
     if e.is_dir {
@@ -237,15 +265,15 @@ fn is_type(e: &fs::Entry, wanted: &str) -> bool {
         .unwrap_or_default();
     let mime = |prefix: &str| icons::mime_type(name).is_some_and(|m| m.starts_with(prefix));
     match wanted {
-        "image" | "photo" => mime("image/"),
-        "video" => mime("video/"),
-        "audio" | "music" | "musique" => mime("audio/"),
-        "text" | "texte" => mime("text/"),
-        "archive" => [
+        "image" | "images" | "photo" | "photos" => mime("image/"),
+        "video" | "videos" => mime("video/"),
+        "audio" | "audios" | "music" | "musique" => mime("audio/"),
+        "text" | "texte" | "textes" => mime("text/"),
+        "archive" | "archives" => [
             "zip", "tar", "gz", "tgz", "xz", "bz2", "zst", "7z", "rar", "iso",
         ]
         .contains(&ext.as_str()),
-        "doc" | "document" => [
+        "doc" | "docs" | "document" | "documents" => [
             "pdf", "doc", "docx", "odt", "rtf", "txt", "md", "xls", "xlsx", "ods", "csv", "ppt",
             "pptx", "odp",
         ]
@@ -284,6 +312,34 @@ mod tests {
         assert_eq!(q.sizes, [(Cmp::More, 1 << 20)]);
         assert_eq!(q.dates, [When::Within(7 * DAY)]);
         assert!(q.needs_metadata());
+    }
+
+    #[test]
+    fn types_by_family_in_a_list_or_after_a_space() {
+        for text in [
+            "type:gif,jpg",
+            "type: gif, jpg",
+            "type: gif ,jpg",
+            "type:images",
+            "type: Photos",
+        ] {
+            let q = Query::parse(text, NOW);
+            assert!(q.matches(&file("a.gif", 1, 0), NOW), "{text}");
+            assert!(q.matches(&file("a.jpg", 1, 0), NOW), "{text}");
+            assert!(!q.matches(&file("a.pdf", 1, 0), NOW), "{text}");
+            assert!(q.words.is_empty(), "{text}");
+        }
+        assert!(Query::parse("type: vidéos", NOW).matches(&file("a.mp4", 1, 0), NOW));
+        assert!(Query::parse("type:documents", NOW).matches(&file("a.pdf", 1, 0), NOW));
+        let q = Query::parse("type: video holiday", NOW);
+        assert_eq!(
+            (q.types.as_slice(), q.words.as_str()),
+            (&["video".to_string()][..], "holiday")
+        );
+        assert_eq!(
+            with_filter("a type: gif, jpg", "type:video"),
+            "a type:video"
+        );
     }
 
     #[test]

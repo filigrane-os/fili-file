@@ -275,6 +275,10 @@ pub fn is_pdf(e: &Entry) -> bool {
     e.name.to_lowercase().ends_with(".pdf")
 }
 
+pub fn is_video(e: &Entry) -> bool {
+    !e.is_dir && mime_type(&e.name).is_some_and(|m| m.starts_with("video/"))
+}
+
 pub fn file(e: &Entry) -> String {
     if is_image(e) {
         return format!("file://{}", e.path);

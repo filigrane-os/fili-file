@@ -56,7 +56,7 @@ Words are matched fuzzily against the path; filters narrow the results, alone or
 
 | Filter | Values |
 | --- | --- |
-| `type:` | `image`, `video`, `audio`, `text`, `doc`, `archive`, `folder`, or an extension (`type:rs`). Several are alternatives. |
+| `type:` | `image`, `video`, `audio`, `text`, `doc`, `archive`, `folder`, or an extension (`type:rs`). Several are alternatives (`type:gif,jpg`); plurals and `type: video` work too. |
 | `size:` | `>10M`, `<500k`, `>=1.5G`; without a sign, at least. Folders are left out. |
 | `modified:` | `today`, `yesterday`, `week`, `month`, `year`, `<7d` (within), `>1y` (older), `2026`, `2026-12`, `2026-12-07` |
 
