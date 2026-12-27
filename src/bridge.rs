@@ -1173,9 +1173,12 @@ fn thumb_exists(e: &fs::Entry) -> bool {
     thumb_known(&thumb_path(e))
 }
 
-// Thumbnail of a PDF: first page by pdftoppm, kept in ~/.cache/filigrane/thumbs (name = path, date, size)
+// Thumbnail of a PDF (first page by pdftoppm) or of a video (its first picture), kept in ~/.cache/filigrane/thumbs (name = path, date, size)
 fn thumb_path(e: &fs::Entry) -> PathBuf {
     use std::hash::{Hash, Hasher};
+    if icons::is_video(e) {
+        return scrub::dir(&cache_home(), &e.path, e.mtime, e.size).join("0.jpg");
+    }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (&e.path, e.mtime, e.size).hash(&mut h);
     let cache = env::var("XDG_CACHE_HOME").unwrap_or_else(|_| format!("{}/.cache", home()));
@@ -1978,14 +1981,14 @@ impl FolderModel {
         self.as_mut().queue_thumbs();
     }
 
-    // Generates in the background the missing PDF thumbnails of the folder (40 at most, one batch at a time)
+    // Generates in the background the missing PDF and video thumbnails of the folder (40 at most, one batch at a time)
     fn queue_thumbs(self: Pin<&mut Self>) {
-        let todo: Vec<(String, PathBuf)> = self
+        let todo: Vec<(String, PathBuf, bool)> = self
             .rows
             .iter()
-            .filter(|e| icons::is_pdf(e))
-            .map(|e| (e.path.clone(), thumb_path(e)))
-            .filter(|(_, t)| !thumb_known(t))
+            .filter(|e| icons::is_pdf(e) || icons::is_video(e))
+            .map(|e| (e.path.clone(), thumb_path(e), icons::is_video(e)))
+            .filter(|(_, t, _)| !thumb_known(t))
             .take(40)
             .collect();
         if todo.is_empty() || self.thumbing.swap(true, Ordering::SeqCst) {
@@ -1993,8 +1996,16 @@ impl FolderModel {
         }
         let (qt, thumbing) = (self.qt_thread(), self.thumbing.clone());
         std::thread::spawn(move || {
-            for (src, out) in todo {
+            for (src, out, video) in todo {
                 let Some(dir) = out.parent() else { continue };
+                if video {
+                    let mut made = false;
+                    scrub::frames(&src, dir, 1, || true, |_| made = true);
+                    if made {
+                        let _ = qt.queue(move |mut m| m.as_mut().thumb_ready(&QString::from(&src)));
+                    }
+                    continue;
+                }
                 let _ = std::fs::create_dir_all(dir);
                 let stem = out.with_extension("");
                 let ok = Command::new("pdftoppm")
@@ -2035,6 +2046,7 @@ impl FolderModel {
             scrub::frames(
                 &path,
                 &dir,
+                scrub::FRAMES,
                 || latest.load(Ordering::SeqCst) == turn,
                 |count| {
                     let (path, dir) = (path.clone(), dir.display().to_string());
@@ -3934,12 +3946,16 @@ impl FolderModel {
                 icons::file(e)
             })),
             ROLE_HIDDEN => QVariant::from(&e.hidden()),
-            ROLE_THUMB => QVariant::from(&QString::from(&if icons::is_pdf(e) {
-                format!("file://{}", thumb_path(e).display())
-            } else {
-                String::new()
-            })),
-            ROLE_THUMB_READY => QVariant::from(&(icons::is_pdf(e) && thumb_exists(e))),
+            ROLE_THUMB => {
+                QVariant::from(&QString::from(&if icons::is_pdf(e) || icons::is_video(e) {
+                    format!("file://{}", thumb_path(e).display())
+                } else {
+                    String::new()
+                }))
+            }
+            ROLE_THUMB_READY => {
+                QVariant::from(&((icons::is_pdf(e) || icons::is_video(e)) && thumb_exists(e)))
+            }
             ROLE_VIDEO => QVariant::from(&icons::is_video(e)),
             ROLE_IMAGE => QVariant::from(&icons::is_image(e)),
             ROLE_KIND => QVariant::from(&QString::from(&e.kind)),

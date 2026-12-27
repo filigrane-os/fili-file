@@ -1,5 +1,6 @@
-// Pictures of a video taken over its whole length, shown in turn in the icon view while the pointer is on it. Made
-// by ffmpeg on the first hover only and kept in ~/.cache/filigrane/thumbs; without ffmpeg the icon stays.
+// Pictures of a video taken over its whole length. The first one is its thumbnail, made with the folder's; the
+// others are made on the first hover in the icon view, where they are shown in turn. By ffmpeg, kept in
+// ~/.cache/filigrane/thumbs; without ffmpeg the icon stays.
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -33,11 +34,17 @@ fn duration(video: &str) -> Option<f64> {
     (d.is_finite() && d > 0.0).then_some(d)
 }
 
-// Makes the missing pictures of `video` in `dir` (0.jpg, 1.jpg…), telling `ready` how many are there after each
-// one. Stops as soon as `wanted` says the pointer left; the next hover goes on from there.
-pub fn frames(video: &str, dir: &Path, wanted: impl Fn() -> bool, mut ready: impl FnMut(u32)) {
+// Makes the missing ones of the first `count` pictures of `video` in `dir` (0.jpg, 1.jpg…), telling `ready` how
+// many are there after each one. Stops as soon as `wanted` says the pointer left; the next hover goes on from there.
+pub fn frames(
+    video: &str,
+    dir: &Path,
+    count: u32,
+    wanted: impl Fn() -> bool,
+    mut ready: impl FnMut(u32),
+) {
     let mut length = None;
-    for i in 0..FRAMES {
+    for i in 0..count {
         let out = dir.join(format!("{i}.jpg"));
         if !out.exists() {
             if !wanted() {
@@ -100,13 +107,16 @@ mod tests {
             let video = video.to_str().unwrap();
             let pictures = dir(&tmp, video, 1, 2);
             let mut seen = 0;
-            frames(video, &pictures, || false, |n| seen = n);
+            frames(video, &pictures, FRAMES, || false, |n| seen = n);
             assert_eq!(seen, 0);
-            frames(video, &pictures, || true, |n| seen = n);
+            frames(video, &pictures, 1, || true, |n| seen = n);
+            assert_eq!(seen, 1);
+            assert!(!pictures.join("1.jpg").exists());
+            frames(video, &pictures, FRAMES, || true, |n| seen = n);
             assert_eq!(seen, FRAMES);
             // Already made: given without running anything
             seen = 0;
-            frames(video, &pictures, || false, |n| seen = n);
+            frames(video, &pictures, FRAMES, || false, |n| seen = n);
             assert_eq!(seen, FRAMES);
         }
         std::fs::remove_dir_all(&tmp).unwrap();

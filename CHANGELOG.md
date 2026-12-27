@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Icon view: moving the pointer across a video shows pictures taken over its whole length (needs `ffmpeg`).
+- Videos have a thumbnail, and in the icon view moving the pointer across one shows pictures taken over its whole
+  length (both need `ffmpeg`).
+- `type:` also takes a list (`type:gif,jpg`), plurals (`type:videos`) and a space after the colon.
+- A PDF thumbnail no longer lets the icon of the type show around it.
 
 ## 1.34.0
 

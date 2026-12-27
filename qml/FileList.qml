@@ -71,7 +71,7 @@ Rectangle {
         }
     }
     // Row being renamed (-1: none)
-    // PDF thumbnails ready since the folder was opened: path -> true
+    // PDF and video thumbnails ready since the folder was opened: path -> true
     property var ready: ({})
     Connections {
         target: folder
@@ -659,11 +659,13 @@ Rectangle {
                 sourceSize: Qt.size(FiliTheme.iconSize * 2, FiliTheme.iconSize * 2)
                 source: Fili.tint(row.icon, Fili.accent, Fili.light)
                 asynchronous: true
-                opacity: row.hidden ? 0.6 : 1
+                // Gives way to the thumbnail, which would let it show around itself
+                opacity: thumbImg.visible ? 0 : row.hidden ? 0.6 : 1
                 fillMode: Image.PreserveAspectFit
             }
-            // PDF thumbnail (first page), over the icon of the type
+            // PDF (first page) or video thumbnail, in place of the icon of the type
             Image {
+                id: thumbImg
                 anchors.fill: img
                 visible: !row.tile && status === Image.Ready
                 source: row.thumb !== "" && (row.thumbReady || view.ready[row.path]) ? row.thumb + "?" + (view.ready[row.path] ? 1 : 0) : ""
@@ -683,10 +685,11 @@ Rectangle {
                 sourceSize: Qt.size(128, 128)
                 source: row.tile ? Fili.tint(row.icon, Fili.accent, Fili.light) : ""
                 asynchronous: true
-                opacity: row.hidden ? 0.6 : 1
+                opacity: tileThumb.visible ? 0 : row.hidden ? 0.6 : 1
                 fillMode: Image.PreserveAspectFit
             }
             Image {
+                id: tileThumb
                 anchors.fill: tileImg
                 visible: row.tile && status === Image.Ready
                 source: row.tile && row.thumb !== "" && (row.thumbReady || view.ready[row.path]) ? row.thumb + "?" + (view.ready[row.path] ? 1 : 0) : ""
