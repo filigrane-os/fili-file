@@ -8,8 +8,9 @@ ListModel {
     property bool indexing: false
     property string filter: ""
     signal thumbReady(string path)
+    signal scrubReady(string path, string dir, int count, int total)
     function add(name, at) {
-        m.insert(at, { name: name, path: "/d/" + name, isDir: false, icon: "", hidden: false, thumb: "", thumbReady: false, isImage: false, size: "1 B" });
+        m.insert(at, { name: name, path: "/d/" + name, isDir: false, icon: "", hidden: false, thumb: "", thumbReady: false, isImage: false, isVideo: false, size: "1 B" });
     }
     function pathAt(i) { return i >= 0 && i < m.count ? m.get(i).path : ""; }
     function rowOf(name) { for (let i = 0; i < m.count; ++i) if (m.get(i).name === name) return i; return -1; }
@@ -18,6 +19,8 @@ ListModel {
     function find(s) { return -1; }
     property int held: 0
     function hold() { held++; }
+    function scrub(p) {}
+    function scrubStop() {}
     function sortBy(c, i) { return i; }
     function uris(s) { return ""; }
     function rename(path, name) {

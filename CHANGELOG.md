@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.35.0
+
+- Videos have a thumbnail, and in the icon view moving the pointer across one shows pictures taken over its whole
+  length (both need `ffmpeg`).
+- `type:` also takes a list (`type:gif,jpg`), plurals (`type:videos`) and a space after the colon.
+- A PDF thumbnail no longer lets the icon of the type show around it.
+
 ## 1.34.0
 
 - Its pane in Réglages: `shell/settings/casier.toml`, installed in `/usr/share/filigrane/shell/settings/`, replaces the

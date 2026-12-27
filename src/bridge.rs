@@ -71,6 +71,22 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "thumbReady"]
         fn thumb_ready(self: Pin<&mut FolderModel>, path: &QString);
+        // The pointer is on a video (scrub) or left it (scrubStop): its pictures are made while it stays
+        #[qinvokable]
+        fn scrub(self: Pin<&mut FolderModel>, path: &QString);
+        #[qinvokable]
+        #[cxx_name = "scrubStop"]
+        fn scrub_stop(self: &FolderModel);
+        // `count` of the `total` pictures of this video are in `dir`
+        #[qsignal]
+        #[cxx_name = "scrubReady"]
+        fn scrub_ready(
+            self: Pin<&mut FolderModel>,
+            path: &QString,
+            dir: &QString,
+            count: i32,
+            total: i32,
+        );
 
         // Moves return the row to select next (-1: nothing changed)
         #[qinvokable]
@@ -756,7 +772,7 @@ pub mod qobject {
 }
 
 use crate::query::Query;
-use crate::{apps, discover, fs, i18n, icons, ops, pick, visits, volumes, watch::Watcher};
+use crate::{apps, discover, fs, i18n, icons, ops, pick, scrub, visits, volumes, watch::Watcher};
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
@@ -789,6 +805,7 @@ const ROLE_KIND: i32 = 266;
 const ROLE_CREATED: i32 = 267;
 const ROLE_PERMS: i32 = 268;
 const ROLE_OWNER: i32 = 269;
+const ROLE_VIDEO: i32 = 270;
 
 fn home() -> String {
     env::var("HOME").unwrap_or_else(|_| "/".into())
@@ -1156,13 +1173,20 @@ fn thumb_exists(e: &fs::Entry) -> bool {
     thumb_known(&thumb_path(e))
 }
 
-// Thumbnail of a PDF: first page by pdftoppm, kept in ~/.cache/filigrane/thumbs (name = path, date, size)
+// Thumbnail of a PDF (first page by pdftoppm) or of a video (its first picture), kept in ~/.cache/filigrane/thumbs (name = path, date, size)
 fn thumb_path(e: &fs::Entry) -> PathBuf {
     use std::hash::{Hash, Hasher};
+    if icons::is_video(e) {
+        return scrub::dir(&cache_home(), &e.path, e.mtime, e.size).join("0.jpg");
+    }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (&e.path, e.mtime, e.size).hash(&mut h);
     let cache = env::var("XDG_CACHE_HOME").unwrap_or_else(|_| format!("{}/.cache", home()));
     PathBuf::from(cache).join(format!("filigrane/thumbs/{:016x}.png", h.finish()))
+}
+
+fn cache_home() -> PathBuf {
+    PathBuf::from(env::var("XDG_CACHE_HOME").unwrap_or_else(|_| format!("{}/.cache", home())))
 }
 
 // Preview of the side panel: "kind\ncontent". Text: 6 KiB at most, only UTF-8 without a null byte.
@@ -1460,6 +1484,7 @@ pub struct FolderModelRust {
     // Thumbnails being made, folder being read again by inotify / to read again (see live_reload), and the number of
     // the index being built (any change cancels it): one of each per view
     thumbing: Arc<AtomicBool>,
+    scrub_gen: Arc<AtomicU64>,
     reloading: Arc<AtomicBool>,
     reload_again: Arc<AtomicBool>,
     index_gen: Arc<AtomicU64>,
@@ -1956,14 +1981,14 @@ impl FolderModel {
         self.as_mut().queue_thumbs();
     }
 
-    // Generates in the background the missing PDF thumbnails of the folder (40 at most, one batch at a time)
+    // Generates in the background the missing PDF and video thumbnails of the folder (40 at most, one batch at a time)
     fn queue_thumbs(self: Pin<&mut Self>) {
-        let todo: Vec<(String, PathBuf)> = self
+        let todo: Vec<(String, PathBuf, bool)> = self
             .rows
             .iter()
-            .filter(|e| icons::is_pdf(e))
-            .map(|e| (e.path.clone(), thumb_path(e)))
-            .filter(|(_, t)| !thumb_known(t))
+            .filter(|e| icons::is_pdf(e) || icons::is_video(e))
+            .map(|e| (e.path.clone(), thumb_path(e), icons::is_video(e)))
+            .filter(|(_, t, _)| !thumb_known(t))
             .take(40)
             .collect();
         if todo.is_empty() || self.thumbing.swap(true, Ordering::SeqCst) {
@@ -1971,8 +1996,16 @@ impl FolderModel {
         }
         let (qt, thumbing) = (self.qt_thread(), self.thumbing.clone());
         std::thread::spawn(move || {
-            for (src, out) in todo {
+            for (src, out, video) in todo {
                 let Some(dir) = out.parent() else { continue };
+                if video {
+                    let mut made = false;
+                    scrub::frames(&src, dir, 1, || true, |_| made = true);
+                    if made {
+                        let _ = qt.queue(move |mut m| m.as_mut().thumb_ready(&QString::from(&src)));
+                    }
+                    continue;
+                }
                 let _ = std::fs::create_dir_all(dir);
                 let stem = out.with_extension("");
                 let ok = Command::new("pdftoppm")
@@ -1999,6 +2032,39 @@ impl FolderModel {
             }
             thumbing.store(false, Ordering::SeqCst);
         });
+    }
+
+    fn scrub(self: Pin<&mut Self>, path: &QString) {
+        let path = path.to_string();
+        let Some(e) = self.rows.iter().find(|e| e.path == path) else {
+            return;
+        };
+        let dir = scrub::dir(&cache_home(), &path, e.mtime, e.size);
+        let turn = self.scrub_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let (qt, latest) = (self.qt_thread(), self.scrub_gen.clone());
+        std::thread::spawn(move || {
+            scrub::frames(
+                &path,
+                &dir,
+                scrub::FRAMES,
+                || latest.load(Ordering::SeqCst) == turn,
+                |count| {
+                    let (path, dir) = (path.clone(), dir.display().to_string());
+                    let _ = qt.queue(move |mut m| {
+                        m.as_mut().scrub_ready(
+                            &QString::from(&path),
+                            &QString::from(&dir),
+                            i32::try_from(count).unwrap_or(0),
+                            i32::try_from(scrub::FRAMES).unwrap_or(0),
+                        );
+                    });
+                },
+            );
+        });
+    }
+
+    fn scrub_stop(&self) {
+        self.scrub_gen.fetch_add(1, Ordering::SeqCst);
     }
 
     // Builds in the background the index of all levels under the folder shown (300,000 items at most); the
@@ -3880,12 +3946,17 @@ impl FolderModel {
                 icons::file(e)
             })),
             ROLE_HIDDEN => QVariant::from(&e.hidden()),
-            ROLE_THUMB => QVariant::from(&QString::from(&if icons::is_pdf(e) {
-                format!("file://{}", thumb_path(e).display())
-            } else {
-                String::new()
-            })),
-            ROLE_THUMB_READY => QVariant::from(&(icons::is_pdf(e) && thumb_exists(e))),
+            ROLE_THUMB => {
+                QVariant::from(&QString::from(&if icons::is_pdf(e) || icons::is_video(e) {
+                    format!("file://{}", thumb_path(e).display())
+                } else {
+                    String::new()
+                }))
+            }
+            ROLE_THUMB_READY => {
+                QVariant::from(&((icons::is_pdf(e) || icons::is_video(e)) && thumb_exists(e)))
+            }
+            ROLE_VIDEO => QVariant::from(&icons::is_video(e)),
             ROLE_IMAGE => QVariant::from(&icons::is_image(e)),
             ROLE_KIND => QVariant::from(&QString::from(&e.kind)),
             ROLE_CREATED => QVariant::from(&QString::from(&fs::date(e.created, self.now))),
@@ -3908,6 +3979,7 @@ impl FolderModel {
             (ROLE_THUMB, "thumb"),
             (ROLE_THUMB_READY, "thumbReady"),
             (ROLE_IMAGE, "isImage"),
+            (ROLE_VIDEO, "isVideo"),
             (ROLE_KIND, "kind"),
             (ROLE_CREATED, "created"),
             (ROLE_PERMS, "perms"),
