@@ -94,6 +94,7 @@ release that gets heavier shows here:
 
 | Version | CPU at rest | PSS | Private | RSS | Notes |
 |---|---|---|---|---|---|
+| 1.35.0 | < 1 % | 92 MiB | 79 MiB | 135 MiB | 2026-12-27 (video thumbnails and hover), folder of notes, pictures and PDFs, GPU rendering; 1.34.0 measured the same way the same day: 91 / 79 / 135 MiB, so no change (not comparable with the rows below: other folder). Folder of videos: 80 MiB PSS |
 | 1.34.0 | < 0.5 % | 122 MiB | 91 MiB | 204 MiB | 2026-12-22 (kit fili-ui 0.42.1), same launch as 1.33.1; private and RSS unchanged, the higher PSS is the Qt libraries shared with fewer other processes at the time |
 | 1.33.1 | < 0.5 % | 102 MiB | 92 MiB | 204 MiB | 2026-12-20 (kit fili-ui 0.42.0), started with an unknown option so the resident copy does not take the launch; 1.33.0 differs only by the icon picker focus fix |
 | 1.32.0 | < 0.5 % | 78 MiB | 57 MiB | 135 MiB | 2026-12-08, split panes and pinned tabs (kit fili-ui 0.32.0), one pane; two panes at rest: 0 % |
