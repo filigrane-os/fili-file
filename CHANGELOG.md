@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Icon view: moving the pointer across a video shows pictures taken over its whole length (needs `ffmpeg`).
+
 ## 1.34.0
 
 - Its pane in Réglages: `shell/settings/casier.toml`, installed in `/usr/share/filigrane/shell/settings/`, replaces the

@@ -81,6 +81,20 @@ Rectangle {
             view.ready = r;
         }
     }
+    // Pictures of the video under the pointer (icon view): scrubCount of the scrubTotal are in scrubDir
+    property string scrubPath: ""
+    property string scrubDir: ""
+    property int scrubCount: 0
+    property int scrubTotal: 0
+    Connections {
+        target: folder
+        function onScrubReady(path, dir, count, total) {
+            view.scrubPath = path;
+            view.scrubDir = dir;
+            view.scrubCount = count;
+            view.scrubTotal = total;
+        }
+    }
     // Description of the selection (status bar), empty when nothing is selected
     readonly property string info: Object.keys(selected).length > 0 ? folder.describe(Object.keys(selected).join("\n")) : ""
     property int renaming: -1
@@ -600,6 +614,7 @@ Rectangle {
             required property string thumb
             required property bool thumbReady
             required property bool isImage
+            required property bool isVideo
             readonly property bool tile: view.tiles
             readonly property bool current: index === view.currentIndex
             readonly property bool sel: view.selected[path] === true
@@ -679,6 +694,39 @@ Rectangle {
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 cache: false
+            }
+            // Video: the pointer crossing the tile goes through pictures of its whole length
+            readonly property bool scrubbing: tile && isVideo && !editing && area.containsMouse && !area.drag.active
+            onScrubbingChanged: scrubbing ? scrubDelay.restart() : (scrubDelay.stop(), view.folder.scrubStop())
+            Timer {
+                id: scrubDelay
+                interval: 200
+                onTriggered: view.folder.scrub(row.path)
+            }
+            Image {
+                id: frame
+                anchors.fill: tileImg
+                visible: row.scrubbing && view.scrubPath === row.path && status === Image.Ready
+                readonly property int wanted: Math.max(0, Math.floor(area.mouseX / Math.max(1, area.width) * view.scrubTotal))
+                source: row.scrubbing && view.scrubPath === row.path && view.scrubCount > 0 ? "file://" + view.scrubDir + "/" + Math.min(wanted, view.scrubCount - 1) + ".jpg" : ""
+                fillMode: Image.PreserveAspectFit
+                // Small local files: read at once, so that no blank shows between two pictures
+                asynchronous: false
+                // Covers the icon of the type
+                Rectangle {
+                    anchors.fill: parent
+                    z: -1
+                    color: FiliTheme.backgroundDeep
+                    radius: FiliTheme.radiusControl
+                }
+            }
+            Rectangle {
+                visible: frame.visible
+                x: tileImg.x
+                y: tileImg.y + tileImg.height - height
+                width: tileImg.width * Math.min(1, Math.max(0, area.mouseX / Math.max(1, area.width)))
+                height: 2
+                color: FiliTheme.accentColor
             }
             Text {
                 visible: row.tile && !row.editing
